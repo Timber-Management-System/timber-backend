@@ -17,7 +17,8 @@ Settings → Rules → **Rulesets** → New ruleset → **Import a ruleset** →
 | Require status checks | `Lint & Build`, `Dependency Review`, `scan` (from GitHub Actions), branch must be up to date |
 | Code scanning | CodeQL: block on security alerts **high or higher** and on **errors** |
 
-No bypass actors. Admins also go through pull requests.
+Bypass list: **Repository admin** role, mode **pull requests only** (same as timber-frontend). An admin can merge a pull request
+that does not meet every rule (for example an urgent fix), but nobody can push straight to `main`.
 
 ## 2. Turn on code scanning (CodeQL default setup)
 
