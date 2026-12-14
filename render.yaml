@@ -1,0 +1,39 @@
+# Render blueprint for the TEST server (production runs on the Hostinger VPS, see docs/14-deployment.md).
+# Render > New > Blueprint > pick this repo. Fill the variables marked sync: false in the Render dashboard.
+services:
+  - type: web
+    name: timber-backend-test
+    runtime: docker
+    plan: starter
+    region: singapore
+    branch: main
+    autoDeploy: false
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: TT_API_DOCS_ENABLED
+        value: "true"
+      - key: DB_URL
+        sync: false
+      - key: DB_APP_USER
+        sync: false
+      - key: DB_APP_PASSWORD
+        sync: false
+      - key: DB_MIGRATOR_USER
+        sync: false
+      - key: DB_MIGRATOR_PASSWORD
+        sync: false
+      - key: TT_CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: TT_COOKIE_SAME_SITE
+        value: none
+      - key: MAIL_HOST
+        sync: false
+
+databases:
+  - name: timber-db-test
+    plan: basic-256mb
+    region: singapore
+    databaseName: timbertrack
+    postgresMajorVersion: "16"

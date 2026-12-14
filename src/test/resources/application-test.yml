@@ -1,0 +1,8 @@
+# Test profile: the embedded PostgreSQL replaces the datasource; Flyway runs as that database's owner.
+timbertrack:
+  jobs:
+    enabled: false
+logging:
+  level:
+    root: WARN
+    lk.timbertrack: INFO

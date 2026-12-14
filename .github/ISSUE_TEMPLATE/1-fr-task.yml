@@ -1,0 +1,86 @@
+name: FR task (new feature)
+description: Backend work for one requirement (FR-xx or WR-xx). One issue = one branch.
+title: "feat(fr-xx): "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **One issue = one FR = one branch.** Assign the issue to yourself before you start.
+
+        Branch name: `feature/fr-<number>-<short-name>`, e.g. `feature/fr-12-tree-approval` (small letters and dashes only).
+        Full guide: [CONTRIBUTING.md](https://github.com/Timber-Management-System/timber-backend/blob/main/CONTRIBUTING.md). Your package README lists every TODO: `src/main/java/lk/timbertrack/<module>/frNN_<name>/README.md`.
+  - type: input
+    id: requirement
+    attributes:
+      label: Requirement
+      description: FR or WR number (see docs/13-fr-index.md).
+      placeholder: FR-12
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package folder
+      description: Where the code goes. Only change files in this folder (plus a new migration if you need one).
+      placeholder: src/main/java/lk/timbertrack/site/fr12_tree_approval
+    validations:
+      required: true
+  - type: input
+    id: branch
+    attributes:
+      label: Branch name
+      placeholder: feature/fr-12-tree-approval
+    validations:
+      required: true
+  - type: input
+    id: frontend
+    attributes:
+      label: Frontend folder that calls these endpoints
+      placeholder: src/modules/site-tree/fr-12-tree-approval
+  - type: textarea
+    id: what
+    attributes:
+      label: What to build
+      description: Endpoints, checks, status changes. Copy the TODO list from the package README.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How we know it's done. One checkbox per point.
+      value: |
+        - [ ] Every TODO and NotImplementedYetException in the package is done
+        - [ ] Endpoints match the SDD and docs/04-api-conventions.md (paging, errors, version)
+        - [ ] Business rules are called from src/main/java/lk/timbertrack/businessrules (not copied)
+        - [ ] Tests for the happy path and each error case
+        - [ ]
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Business rules this feature must respect
+      description: Tick every rule that applies. Call the rule class in businessrules/, don't copy the logic.
+      options:
+        - label: BR-01 permit quota
+        - label: BR-02 protected species
+        - label: BR-03 log traceability
+        - label: BR-04 transport permit
+        - label: BR-05 no negative stock
+        - label: BR-06 expired licence block
+        - label: BR-07 approvals (maker-checker)
+        - label: BR-08 credit limit
+        - label: BR-09 no delete, adjust only
+        - label: BR-10 entry deadline
+        - label: BR-11 transport tolerance
+        - label: BR-12 export documents
+        - label: BR-13 volume method
+        - label: BR-14 yield & wastage
+        - label: BR-15 bark basis
+  - type: dropdown
+    id: day
+    attributes:
+      label: Planned day (docs/12-team-plan-1-week.md)
+      options: ["Day 1", "Day 2", "Day 3", "Day 4", "Day 5", "Day 6", "Day 7"]

@@ -1,0 +1,68 @@
+name: Business rule (BR-xx)
+description: Change or extend one business-rule class that FR services call.
+title: "feat(br-xx): "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A business rule is **one plain Java class** in `src/main/java/lk/timbertrack/businessrules/brNN_<name>/`.
+        It has no Spring annotations, no repositories and no HTTP. It throws `BusinessRuleViolation` when the rule is broken.
+        Guide: `docs/07-business-rules.md`. Admins review every change here (CODEOWNERS).
+
+        Branch name: `feature/br-<number>-<short-name>`, e.g. `feature/br-05-no-negative-stock`.
+  - type: dropdown
+    id: rule
+    attributes:
+      label: Rule
+      options:
+        - BR-01 permit quota
+        - BR-02 protected species
+        - BR-03 log traceability
+        - BR-04 transport permit
+        - BR-05 no negative stock
+        - BR-06 expired licence block
+        - BR-07 approvals (maker-checker)
+        - BR-08 credit limit
+        - BR-09 no delete, adjust only
+        - BR-10 entry deadline
+        - BR-11 transport tolerance
+        - BR-12 export documents
+        - BR-13 volume method
+        - BR-14 yield & wastage
+        - BR-15 bark basis
+    validations:
+      required: true
+  - type: input
+    id: branch
+    attributes:
+      label: Branch name
+      placeholder: feature/br-05-no-negative-stock
+    validations:
+      required: true
+  - type: input
+    id: used-by
+    attributes:
+      label: Used by which FRs
+      placeholder: FR-31, FR-36, FR-38
+  - type: textarea
+    id: cases
+    attributes:
+      label: Cases (input → expected result)
+      description: Include the edge cases. These become the unit tests.
+      value: |
+        | Input | Expected |
+        | --- | --- |
+        |  | ok |
+        |  | BusinessRuleViolation: CODE |
+    validations:
+      required: true
+  - type: checkboxes
+    id: done
+    attributes:
+      label: Done when
+      options:
+        - label: Plain Java, no Spring, no database, no HTTP (ArchitectureTest checks this)
+        - label: Throws BusinessRuleViolation with a BusinessRuleCode
+        - label: Unit test for every case above
+        - label: docs/07-business-rules.md updated if the rule changed

@@ -1,0 +1,20 @@
+# HTTPS reverse proxy. Caddy gets and renews the TLS certificate for API_DOMAIN automatically.
+{$API_DOMAIN} {
+    encode gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+    # Only the API and the health check are public. Actuator details stay inside the server.
+    @blocked path /actuator/* /v3/api-docs* /swagger-ui*
+    handle @blocked {
+        @health path /actuator/health
+        handle @health {
+            reverse_proxy api:8080
+        }
+        respond 404
+    }
+    reverse_proxy api:8080
+}

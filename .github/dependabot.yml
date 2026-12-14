@@ -1,0 +1,31 @@
+# Dependabot settings.
+#
+# Maven: version-update pull requests are OFF (open-pull-requests-limit: 0). Library versions
+# only change when an admin decides to, so the team never gets surprise upgrades in the middle of the week.
+# Security updates are NOT affected by this setting: when GitHub finds a vulnerable library it
+# still opens a pull request (keep "Dependabot security updates" turned on in
+# Settings > Code security). To allow regular version updates again, raise the limit (e.g. 5).
+#
+# GitHub Actions: checked monthly, because every action is pinned to a full commit SHA and a
+# pinned SHA never gets security fixes unless someone updates it.
+# "cooldown" waits a few days before suggesting a new version, so freshly published malicious
+# versions are usually caught and removed first.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
+    labels: [dependencies]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
+    labels: [dependencies, ci]

@@ -1,0 +1,99 @@
+# Shared settings for every profile. Secrets never go here: they come from environment variables
+# or from a local .env file (copy .env.example to .env). The default profile is "dev".
+spring:
+  application:
+    name: timber-backend
+  profiles:
+    default: dev
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/timbertrack}
+    username: ${DB_APP_USER:timber_app}
+    password: ${DB_APP_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        auto_quote_keyword: true
+  flyway:
+    enabled: true
+    default-schema: admin
+    schemas: admin
+    locations: classpath:db/migration
+  session:
+    timeout: ${SESSION_TIMEOUT:30m}
+    jdbc:
+      table-name: auth.spring_session
+      initialize-schema: never
+      cleanup-cron: "0 */15 * * * *"
+  servlet:
+    multipart:
+      max-file-size: ${TT_FILES_MAX_UPLOAD_MB:20}MB
+      max-request-size: ${TT_FILES_MAX_UPLOAD_MB:20}MB
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: UTC
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+  servlet:
+    session:
+      cookie:
+        name: tms_session
+        http-only: true
+        secure: ${TT_COOKIE_SECURE:false}
+        same-site: ${TT_COOKIE_SAME_SITE:lax}
+        path: /
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+  health:
+    mail:
+      enabled: false
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: alpha
+    tags-sorter: alpha
+  default-produces-media-type: application/json
+
+timbertrack:
+  cors:
+    allowed-origins: ${TT_CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  security:
+    cookie-same-site: ${TT_COOKIE_SAME_SITE:lax}
+    cookie-secure: ${TT_COOKIE_SECURE:false}
+    login-attempts-per-minute: ${TT_LOGIN_ATTEMPTS_PER_MINUTE:10}
+  files:
+    root: ${TT_FILES_ROOT:./storage}
+    max-upload-mb: ${TT_FILES_MAX_UPLOAD_MB:20}
+  dev:
+    admin-email: ${TT_DEV_ADMIN_EMAIL:admin@timbertrack.local}
+    admin-password: ${TT_DEV_ADMIN_PASSWORD:}
+  jobs:
+    enabled: ${TT_JOBS_ENABLED:true}
+
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"

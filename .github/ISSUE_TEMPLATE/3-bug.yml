@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in the API is not working.
+title: "fix(fr-xx): "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Branch name for the fix: `fix/fr-<number>-<short-name>`, e.g. `fix/fr-12-approve-returns-500`.
+        **Security problem?** Don't open an issue. Use Security → Report a vulnerability (see SECURITY.md).
+  - type: input
+    id: requirement
+    attributes:
+      label: Requirement / package
+      placeholder: FR-12 Tree approval
+    validations:
+      required: true
+  - type: input
+    id: endpoint
+    attributes:
+      label: Endpoint
+      placeholder: POST /api/v1/licence-permit/felling-permits/42/approve
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Request body, user role, and the data that was already there.
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Status code, the JSON error body and its traceId (search the server log for it). No passwords or cookies.
+    validations:
+      required: true
+  - type: dropdown
+    id: env
+    attributes:
+      label: Where
+      options: ["Local", "Render test server", "Production"]

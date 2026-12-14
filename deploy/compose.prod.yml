@@ -1,0 +1,65 @@
+# Production on the Hostinger VPS (docs/14-deployment.md).
+# Put the real values in deploy/.env on the server (never in git): see deploy/.env.example.
+# Start / update: docker compose -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
+name: timbertrack
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ..
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/timbertrack
+      DB_APP_USER: timber_app
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set in deploy/.env}
+      DB_MIGRATOR_USER: timber_migrator
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?set in deploy/.env}
+      TT_CORS_ALLOWED_ORIGINS: ${TT_CORS_ALLOWED_ORIGINS:?set in deploy/.env}
+      TT_COOKIE_SAME_SITE: ${TT_COOKIE_SAME_SITE:-lax}
+      MAIL_HOST: ${MAIL_HOST:?set in deploy/.env}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+    volumes:
+      - files:/var/lib/timbertrack/files
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  files:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,212 @@
+# Repo safety scan - blocks the tricks used to hide malware in public repos.
+# The job id "scan" is the status check name the main ruleset requires
+# ("Repo safety scan / scan"). Don't rename it without updating the ruleset.
+#
+# Only plain shell commands, no third-party actions. Checkout is pinned to a commit SHA.
+name: Repo safety scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Also every night, so something that slipped in (or a rule that changed) is noticed within a day.
+  schedule:
+    - cron: '17 2 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # ---------- Known malware files ----------
+      - name: Block known dropper files and program/script files
+        run: |
+          bad=0
+          if git ls-files | grep -E '(^|/)(init(\.[cm]?js)?|config\.bat|temp_auto_push\.bat)$'; then
+            echo "::error::A known malware file name is committed"
+            bad=1
+          fi
+          # A Java API has no reason to contain programs or shell scripts. The only exceptions are the
+          # official Maven wrapper scripts mvnw and mvnw.cmd in the repo root (no maven-wrapper.jar).
+          if git ls-files | grep -vxE 'mvnw|mvnw\.cmd' | grep -iE '\.(bat|cmd|ps1|vbs|vbe|wsf|jse|hta|scr|pif|lnk|exe|dll|msi|com|jar|war|apk|dmg|so|dylib|sh|bash|command|class)$'; then
+            echo "::error::Program, script or compiled files are not allowed in this repo (listed above)"
+            bad=1
+          fi
+          exit $bad
+
+      - name: Block editor, IDE and git-hook folders
+        run: |
+          # These run code or change settings on a developer's machine. They stay local (.gitignore),
+          # and "git add -f" cannot sneak them past this check.
+          if git ls-files | grep -E '(^|/)(\.vscode|\.idea|\.vs|\.fleet|\.devcontainer|\.husky|\.settings|\.claude|\.cursor)/|^\.gitmodules$|\.code-workspace$|\.iml$|(^|/)(CLAUDE|AGENTS)(\.local)?\.md$'; then
+            echo "::error::Editor/IDE/devcontainer/AI-assistant/submodule files must not be committed (listed above)"
+            exit 1
+          fi
+
+      # ---------- Maven supply chain ----------
+      - name: Maven only downloads from Maven Central
+        run: |
+          bad=0
+          if grep -nE '<(repositories|pluginRepositories|distributionManagement)>' pom.xml; then
+            echo "::error file=pom.xml::extra Maven repositories are not allowed (everything comes from Maven Central)"
+            bad=1
+          fi
+          if ! grep -qxE 'distributionUrl=https://repo\.maven\.apache\.org/maven2/org/apache/maven/apache-maven/[0-9.]+/apache-maven-[0-9.]+-bin\.zip' .mvn/wrapper/maven-wrapper.properties; then
+            echo "::error file=.mvn/wrapper/maven-wrapper.properties::the wrapper must download Maven from repo.maven.apache.org"
+            bad=1
+          fi
+          if grep -nE '^wrapperUrl=' .mvn/wrapper/maven-wrapper.properties || [ -e .mvn/wrapper/maven-wrapper.jar ]; then
+            echo "::error::the wrapper must not use a maven-wrapper.jar (only-script wrapper)"
+            bad=1
+          fi
+          exit $bad
+
+      - name: No build plugins that run programs, and no Maven extensions
+        run: |
+          bad=0
+          if grep -nE '<artifactId>(exec-maven-plugin|maven-antrun-plugin|frontend-maven-plugin|groovy-maven-plugin|gmavenplus-plugin)</artifactId>' pom.xml; then
+            echo "::error file=pom.xml::this plugin runs programs during the build and is not allowed"
+            bad=1
+          fi
+          if [ -e .mvn/extensions.xml ]; then
+            echo "::error file=.mvn/extensions.xml::Maven core extensions run code inside every build - not allowed"
+            bad=1
+          fi
+          if [ -e .mvn/jvm.config ] && grep -nE -- '-javaagent|-agentlib|-agentpath|-Xbootclasspath' .mvn/jvm.config; then
+            echo "::error file=.mvn/jvm.config::JVM agents are not allowed in the build"
+            bad=1
+          fi
+          if [ -e .mvn/maven.config ] && grep -nE -- '-s |--settings|-gs |--global-settings|-Dmaven\.repo' .mvn/maven.config; then
+            echo "::error file=.mvn/maven.config::custom Maven settings or repositories are not allowed"
+            bad=1
+          fi
+          exit $bad
+
+      # ---------- Hidden payloads ----------
+      - name: Verify font files are real fonts
+        run: |
+          bad=0
+          while IFS= read -r -d '' f; do
+            magic=$(od -An -tx1 -N4 "$f" | tr -d ' \n')
+            case "$magic" in
+              00010000|74727565|4f54544f|74746366|774f4646|774f4632) ;;
+              *) echo "::error file=$f::not a real font file (magic bytes: $magic)"; bad=1 ;;
+            esac
+          done < <(find . -type f \( -iname '*.ttf' -o -iname '*.otf' -o -iname '*.woff' -o -iname '*.woff2' -o -iname '*.ttc' \) -not -path './.git/*' -not -path './target/*' -print0)
+          exit $bad
+
+      - name: Block code hidden after long whitespace
+        run: |
+          if git grep -lIE '[^[:space:]][[:blank:]]{150,}[^[:space:]]' -- '*.java' '*.xml' '*.yml' '*.yaml' '*.sql' '*.properties' '*.json' '*.html' '*.cmd' 'mvnw'; then
+            echo "::error::Code is hidden far to the right in the files listed above"
+            exit 1
+          fi
+
+      - name: Block hidden direction-control characters (Trojan Source)
+        run: |
+          # U+202A-202E and U+2066-2069 can make code read differently from how it runs.
+          # (Zero-width joiners are NOT checked: Sinhala text needs them.)
+          if git grep -lIP '[\x{202A}-\x{202E}\x{2066}-\x{2069}]'; then
+            echo "::error::Hidden text-direction characters found in the files listed above"
+            exit 1
+          fi
+
+      - name: Flag obfuscated code, very long lines and fake image files
+        run: |
+          bad=0
+          # Obfuscator-style identifiers or a 1000+ character line in any source file (docs are excluded).
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            if awk 'length($0) > 1000 { found=1 } END { exit !found }' "$f"; then
+              echo "::error file=$f::line longer than 1000 characters"
+              bad=1
+            fi
+            if grep -qE '_0x[0-9a-f]{4,}' "$f"; then
+              echo "::error file=$f::obfuscator-style identifiers found"
+              bad=1
+            fi
+          done < <(git ls-files -- '*.java' '*.xml' '*.yml' '*.yaml' '*.sql' '*.properties' '*.json' '*.html' 'mvnw' 'mvnw.cmd' 'Dockerfile' ':!docs/')
+          # Java code that decodes and runs hidden payloads or starts programs.
+          if git grep -nIE 'Runtime\.getRuntime\(\)\.exec|new ProcessBuilder|ScriptEngineManager|defineClass\(|URLClassLoader' -- 'src/**/*.java' ':!src/main/java/lk/timbertrack/admin/fr58_backup_config/**'; then
+            echo "::error::Java code starts programs or loads code at runtime (listed above). Only FR-58 backups may run pg_dump, after admin review."
+            bad=1
+          fi
+          # Images and PDFs must really be images/PDFs (a script renamed to .png is a classic trick).
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            magic=$(od -An -tx1 -N4 "$f" | tr -d ' \n')
+            case "${f,,}" in
+              *.png)          ok=89504e47 ;;
+              *.gif)          ok=47494638 ;;
+              *.ico)          ok=00000100 ;;
+              *.webp)         ok=52494646 ;;
+              *.pdf)          ok=25504446 ;;
+              *.jpg|*.jpeg)   ok=ffd8ff ;;
+            esac
+            case "$magic" in
+              "$ok"*) ;;
+              *) echo "::error file=$f::not a real ${f##*.} file (magic bytes: $magic)"; bad=1 ;;
+            esac
+          done < <(git ls-files | grep -iE '\.(png|gif|ico|webp|pdf|jpe?g)$')
+          # SVG files are text and can carry scripts.
+          if git grep -nIiE '<script|javascript:|<foreignObject|[[:space:]]on[a-z]+[[:space:]]*=' -- '*.svg'; then
+            echo "::error::An SVG file contains a script or event handler"
+            bad=1
+          fi
+          exit $bad
+
+      - name: No secrets committed
+        run: |
+          bad=0
+          if git ls-files | grep -E '(^|/)\.env$|(^|/)\.env\.[^e]|deploy/\.env$|\.(pem|key|p12|jks|pfx)$'; then
+            echo "::error::A secrets file is committed (listed above)"
+            bad=1
+          fi
+          if git grep -nIE '(AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50,}|xox[baprs]-[A-Za-z0-9-]{10,})'; then
+            echo "::error::Something that looks like a real key or token is committed (listed above)"
+            bad=1
+          fi
+          exit $bad
+
+      # ---------- GitHub Actions ----------
+      - name: Workflows are safe (pinned actions, no pull_request_target)
+        run: |
+          bad=0
+          if grep -rnE '^\s*pull_request_target\s*:|^\s*on:.*pull_request_target' .github/workflows; then
+            echo "::error::pull_request_target runs fork code with write access and secrets - not allowed"
+            bad=1
+          fi
+          if grep -rnE '^\s*-?\s*uses:\s*[^.#[:space:]][^@[:space:]]*@' .github/workflows | grep -vE '@[0-9a-f]{40}([[:space:]]|$)'; then
+            echo "::error::every action must be pinned to a full 40-character commit SHA"
+            bad=1
+          fi
+          exit $bad
+
+      - name: Workflows cannot run downloaded code, leak secrets or write to the repo
+        run: |
+          bad=0
+          # Text typed by someone else (PR title, branch name, comment) pasted into a shell command = code injection.
+          if grep -rnE '[$]\{\{[^}]*(github\.(event\.(issue|pull_request|comment|review|head_commit|commits|pages)|head_ref)|inputs\.)' .github/workflows; then
+            echo "::error::Do not put pull request / issue / branch text inside a workflow expression; pass it through an env variable"
+            bad=1
+          fi
+          # Downloading something and running it straight away.
+          if grep -rniE '(curl|wget)[^#]*[|][[:space:]]*(sudo[[:space:]]+)?(ba|z)?sh|invoke-expressio[n]|[[:space:]]iex[[:space:]]|base64[[:space:]]+(-d|--decode)' .github/workflows; then
+            echo "::error::A workflow downloads and runs code, or decodes a hidden payload"
+            bad=1
+          fi
+          # Workflows stay read-only and cannot be triggered by other workflows' results.
+          if grep -rnE '^[[:space:]]*workflow_run[[:space:]]*:|write-al[l]|^[[:space:]]*(contents|packages|actions|id-token|pull-requests|issues|checks|deployments|statuses|security-events)[[:space:]]*:[[:space:]]*write' .github/workflows; then
+            echo "::error::Workflows must stay read-only (no write permissions, no workflow_run). An admin changes this rule in a reviewed PR if it is ever needed"
+            bad=1
+          fi
+          exit $bad

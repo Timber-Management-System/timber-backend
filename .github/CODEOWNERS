@@ -1,0 +1,26 @@
+# Code owners must approve every Pull Request into main.
+# Admins: @chathuka55 and @Pasinduteshan7 (either one can approve).
+
+*                                         @chathuka55 @Pasinduteshan7
+
+# Sensitive files - extra care when reviewing
+/.github/                                 @chathuka55 @Pasinduteshan7
+/pom.xml                                  @chathuka55 @Pasinduteshan7
+/mvnw                                     @chathuka55 @Pasinduteshan7
+/mvnw.cmd                                 @chathuka55 @Pasinduteshan7
+/.mvn/                                    @chathuka55 @Pasinduteshan7
+/.gitignore                               @chathuka55 @Pasinduteshan7
+/.gitattributes                           @chathuka55 @Pasinduteshan7
+/.editorconfig                            @chathuka55 @Pasinduteshan7
+/Dockerfile                               @chathuka55 @Pasinduteshan7
+/compose.dev.yml                          @chathuka55 @Pasinduteshan7
+/render.yaml                              @chathuka55 @Pasinduteshan7
+/deploy/                                  @chathuka55 @Pasinduteshan7
+/db/                                      @chathuka55 @Pasinduteshan7
+/SECURITY.md                              @chathuka55 @Pasinduteshan7
+/src/main/resources/application*.yml      @chathuka55 @Pasinduteshan7
+/src/main/resources/db/migration/         @chathuka55 @Pasinduteshan7
+/src/main/java/lk/timbertrack/core/       @chathuka55 @Pasinduteshan7
+/src/main/java/lk/timbertrack/businessrules/ @chathuka55 @Pasinduteshan7
+/src/main/java/lk/timbertrack/TimberTrackApplication.java @chathuka55 @Pasinduteshan7
+/src/test/java/lk/timbertrack/ArchitectureTest.java @chathuka55 @Pasinduteshan7

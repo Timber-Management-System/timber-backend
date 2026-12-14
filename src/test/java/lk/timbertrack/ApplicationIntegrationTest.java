@@ -1,0 +1,228 @@
+package lk.timbertrack;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lk.timbertrack.core.persistence.BaseRepository;
+import lk.timbertrack.core.security.AppUserDetails;
+import lk.timbertrack.core.security.AppUserDetailsService;
+import io.zonky.test.db.AutoConfigureEmbeddedDatabase;
+import jakarta.servlet.http.Cookie;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+/**
+ * Starts the whole app on an embedded PostgreSQL 16 (no Docker needed), runs every Flyway migration and checks
+ * the platform behaviour every FR relies on. Add your own FR tests next to this one (docs/08-testing.md).
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@AutoConfigureEmbeddedDatabase(type = AutoConfigureEmbeddedDatabase.DatabaseType.POSTGRES,
+        provider = AutoConfigureEmbeddedDatabase.DatabaseProvider.ZONKY)
+@ActiveProfiles("test")
+class ApplicationIntegrationTest {
+
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    JdbcTemplate jdbc;
+    @Autowired
+    ObjectMapper json;
+    @Autowired
+    ApplicationContext context;
+    @Autowired
+    PasswordEncoder passwordEncoder;
+    @Autowired
+    AppUserDetailsService userDetails;
+
+    AppUserDetails maker;
+    AppUserDetails checker;
+
+    @BeforeEach
+    void users() {
+        maker = adminUser("maker@test.local");
+        checker = adminUser("checker@test.local");
+    }
+
+    private AppUserDetails adminUser(String email) {
+        Long id = jdbc.queryForObject("""
+                INSERT INTO auth.users (email, full_name, password_hash, status, mfa_required)
+                VALUES (?, 'Test user', ?, 'ACTIVE', false)
+                ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name RETURNING id
+                """, Long.class, email, passwordEncoder.encode("Password-2026"));
+        jdbc.update("INSERT INTO auth.user_roles (user_id, role_id) SELECT ?, id FROM auth.roles WHERE code = 'ADMIN' ON CONFLICT DO NOTHING", id);
+        return (AppUserDetails) userDetails.loadUserByUsername(email);
+    }
+
+    @Test
+    void everyRepositoryMatchesItsTable() {
+        Map<String, BaseRepository> repositories = context.getBeansOfType(BaseRepository.class);
+        assertThat(repositories).hasSizeGreaterThan(100);
+        repositories.forEach((name, repository) -> repository.findAll(PageRequest.of(0, 1)));
+    }
+
+    @Test
+    void createListUpdateAndVersionConflict() throws Exception {
+        String code = "T" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        JsonNode created = read(mvc.perform(post("/api/v1/master-data/species").with(user(maker)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + code + "\",\"commonName\":\"Test species\",\"densityKgM3\":600.5}"))
+                .andExpect(status().isCreated()).andReturn());
+        long id = created.get("id").asLong();
+        assertThat(created.get("version").asLong()).isZero();
+        assertThat(created.get("active").asBoolean()).isTrue();
+
+        mvc.perform(get("/api/v1/master-data/species").param("q", code.toLowerCase()).param("pageSize", "500").with(user(maker)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.pageSize").value(100));
+
+        mvc.perform(put("/api/v1/master-data/species/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"localName\":\"Updated\",\"version\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.commonName").value("Test species"));
+
+        mvc.perform(put("/api/v1/master-data/species/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"localName\":\"Stale\",\"version\":0}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        Integer audits = jdbc.queryForObject("SELECT count(*) FROM admin.audit_log WHERE entity_type = 'admin.species' AND entity_id = ?", Integer.class, id);
+        assertThat(audits).isEqualTo(2);
+    }
+
+    @Test
+    void validationAndErrorsUseOneBody() throws Exception {
+        mvc.perform(post("/api/v1/master-data/species").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").exists())
+                .andExpect(jsonPath("$.traceId").exists());
+        mvc.perform(get("/api/v1/master-data/species/999999").with(user(maker))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/master-data/species")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    void deleteIsNeverAllowed() throws Exception {
+        mvc.perform(delete("/api/v1/master-data/species/1").with(user(maker)).with(csrf()))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("DELETE_NOT_ALLOWED"));
+    }
+
+    @Test
+    void permissionsAreChecked() throws Exception {
+        AppUserDetails auditor = adminUser("auditor@test.local");
+        jdbc.update("DELETE FROM auth.user_roles WHERE user_id = ?", auditor.getId());
+        jdbc.update("INSERT INTO auth.user_roles (user_id, role_id) SELECT ?, id FROM auth.roles WHERE code = 'AUDITOR'", auditor.getId());
+        AppUserDetails readOnly = (AppUserDetails) userDetails.loadUserByUsername("auditor@test.local");
+        mvc.perform(get("/api/v1/master-data/species").with(user(readOnly))).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/master-data/species").with(user(readOnly)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"NOPE\",\"commonName\":\"x\"}"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void workflowAndMakerChecker() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        JsonNode licence = read(mvc.perform(post("/api/v1/licence-permit/licences").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"licenceNo\":\"LIC-" + suffix + "\",\"holderName\":\"Test Timber\",\"expiresOn\":\"2030-12-31\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("ACTIVE")).andReturn());
+        JsonNode permit = read(mvc.perform(post("/api/v1/licence-permit/felling-permits").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"permitNo\":\"FP-" + suffix + "\",\"licenceId\":" + licence.get("id").asLong() + ",\"totalQuotaM3\":120.5}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("DRAFT")).andReturn());
+        String base = "/api/v1/licence-permit/felling-permits/" + permit.get("id").asLong();
+
+        mvc.perform(post(base + "/approve").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_STATUS"));
+        mvc.perform(post(base + "/submit").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
+        mvc.perform(post(base + "/approve").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":1}"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SELF_APPROVAL_NOT_ALLOWED"));
+        mvc.perform(post(base + "/approve").with(user(checker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":1}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE")).andExpect(jsonPath("$.approvedBy").value(checker.getId()));
+
+        mvc.perform(post(base + "/lots").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"areaHa\":12.5}"))
+                .andExpect(status().isCreated());
+        mvc.perform(get(base + "/lots").with(user(maker))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void referenceNumbersAreGenerated() throws Exception {
+        mvc.perform(post("/api/v1/felling/work-orders").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"instructions\":\"Fell lot 3\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.woNo").value(org.hamcrest.Matchers.startsWith("WO-")))
+                .andExpect(jsonPath("$.status").value("PLANNED"))
+                .andExpect(jsonPath("$.issuedBy").value(maker.getId()));
+    }
+
+    @Test
+    void idempotencyKeyReplaysTheFirstResponse() throws Exception {
+        String key = UUID.randomUUID().toString();
+        String body = "{\"code\":\"IDEM-" + key.substring(0, 6) + "\",\"commonName\":\"Once\"}";
+        JsonNode first = read(mvc.perform(post("/api/v1/master-data/species").header("Idempotency-Key", key).with(user(maker)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated()).andReturn());
+        JsonNode second = read(mvc.perform(post("/api/v1/master-data/species").header("Idempotency-Key", key).with(user(maker)).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated()).andReturn());
+        assertThat(second.get("id").asLong()).isEqualTo(first.get("id").asLong());
+        mvc.perform(post("/api/v1/master-data/species").header("Idempotency-Key", key).with(user(maker)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"OTHER\",\"commonName\":\"Other\"}"))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+    }
+
+    @Test
+    void notBuiltYetEndpointsAnswer501() throws Exception {
+        mvc.perform(get("/api/v1/inventory/traceability/search").with(user(maker)))
+                .andExpect(status().isNotImplemented()).andExpect(jsonPath("$.code").value("NOT_IMPLEMENTED"));
+    }
+
+    @Test
+    void signInWithSessionCookie() throws Exception {
+        MvcResult csrfResult = mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn();
+        Cookie xsrf = csrfResult.getResponse().getCookie("XSRF-TOKEN");
+        assertThat(xsrf).isNotNull();
+
+        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).cookie(xsrf).header("X-XSRF-TOKEN", xsrf.getValue())
+                        .content("{\"email\":\"maker@test.local\",\"password\":\"wrong-password\"}"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("BAD_CREDENTIALS"));
+
+        MvcResult login = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).cookie(xsrf)
+                        .header("X-XSRF-TOKEN", xsrf.getValue())
+                        .content("{\"email\":\"MAKER@test.local\",\"password\":\"Password-2026\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles[0]").value("ADMIN"))
+                .andReturn();
+        Cookie session = login.getResponse().getCookie("tms_session");
+        assertThat(session).isNotNull();
+
+        mvc.perform(get("/api/v1/auth/me").cookie(session)).andExpect(status().isOk()).andExpect(jsonPath("$.email").value("maker@test.local"));
+        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"maker@test.local\",\"password\":\"Password-2026\"}"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+    }
+
+    private JsonNode read(MvcResult result) throws Exception {
+        return json.readTree(result.getResponse().getContentAsString());
+    }
+}

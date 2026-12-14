@@ -1,0 +1,61 @@
+# Build output
+target/
+*.class
+*.log
+hs_err_pid*
+
+# Maven wrapper downloads Maven into your home folder, never into the repo
+.mvn/wrapper/maven-wrapper.jar
+
+# Environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+deploy/.env
+*.pem
+*.key
+*.p12
+*.jks
+
+# Local data
+storage/
+backups/
+*.dump
+*.sql.gz
+
+# AI assistant files stay local - shared instructions live in docs/
+CLAUDE.md
+**/CLAUDE.md
+CLAUDE.local.md
+.claude/
+AGENTS.md
+**/AGENTS.md
+.cursor/
+.cursorrules
+.windsurfrules
+.github/copilot-instructions.md
+.aider*
+.continue/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor and IDE folders stay on each developer's machine. Never commit them:
+# a committed .vscode/tasks.json can run a program the moment the folder is opened,
+# and a committed extensions.json can push a look-alike extension.
+# (The "Repo safety scan" also fails any PR that adds these, even with git add -f.)
+.vscode/
+.idea/
+*.iml
+.vs/
+.fleet/
+.devcontainer/
+.settings/
+.project
+.classpath
+.factorypath
+bin/
+*.code-workspace
+*.swp
+*.swo

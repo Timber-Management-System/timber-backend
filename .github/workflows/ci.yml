@@ -1,0 +1,77 @@
+# CI pipeline - runs on every Pull Request into main, and on every push to main.
+# The job names below ("Lint & Build", "Dependency Review") are the
+# required status checks in the main branch ruleset (.github/rulesets/protect-main.json).
+# Don't rename them without updating the ruleset.
+#
+# Security notes:
+# - Actions are pinned to a full commit SHA (a hijacked tag can't inject code).
+# - The token is read-only; never switch this to pull_request_target.
+# - The Maven wrapper only downloads Maven from Maven Central (checked by the Repo safety scan).
+# - Tests use an embedded PostgreSQL 16, so no database service or secret is needed here.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Pull requests: a new push cancels the older run. main: runs are never cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Lint & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Java 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Maven wrapper is executable
+        run: chmod +x mvnw
+
+      # Compiles, runs the architecture rules (ArchitectureTest), the business-rule unit tests
+      # and the integration tests on an embedded PostgreSQL, then packages the jar.
+      - name: Build and test
+        run: ./mvnw -B -ntp verify
+
+      - name: Show test reports on failure
+        if: failure()
+        run: |
+          for f in target/surefire-reports/*.txt; do
+            [ -f "$f" ] || continue
+            if grep -qE 'FAILURE|ERROR' "$f"; then echo "::group::$f"; cat "$f"; echo "::endgroup::"; fi
+          done
+
+  dependency-review:
+    name: Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Fails the PR if it adds or upgrades a dependency that has a
+      # known security advisory.
+      - name: Dependency review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate

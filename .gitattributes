@@ -1,0 +1,17 @@
+# Normalize line endings to LF for everyone (Windows, macOS, Linux)
+# This prevents "whole file changed" diffs and fake merge conflicts.
+* text=auto eol=lf
+
+# The Windows Maven wrapper must keep Windows line endings
+mvnw.cmd text eol=crlf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.ttf binary
+*.woff binary
+*.woff2 binary

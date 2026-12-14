@@ -1,0 +1,23 @@
+package lk.timbertrack.felling.fr18_equipment_safety.api.dto;
+
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import lk.timbertrack.core.web.OnCreate;
+import lk.timbertrack.core.web.OnUpdate;
+
+/**
+ * Body for create (POST) and update (PUT) of felling.safety_incidents.
+ * PUT changes only the fields that are not null, and needs the current {@code version} (409 VERSION_CONFLICT if stale).
+ * Server-filled fields (status, approvals, totals, incident_no, audit columns) are not accepted here.
+ */
+public record SafetyIncidentRequest(
+        Long workOrderId,
+        Instant occurredAt,
+        @Size(max = 64) String type,
+        @Size(max = 64) String severity,
+        @Size(max = 4000) String description,
+        @PositiveOrZero Integer injuredCount,
+        @NotNull(groups = OnUpdate.class) Long version) {
+}

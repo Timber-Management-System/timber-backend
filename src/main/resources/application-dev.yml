@@ -1,0 +1,21 @@
+# Local development (the default profile). Start the database first: docker compose -f compose.dev.yml up -d
+# Flyway runs as timber_migrator (owns the tables); the app runs as timber_app (no DELETE, no DDL).
+spring:
+  flyway:
+    user: ${DB_MIGRATOR_USER:timber_migrator}
+    password: ${DB_MIGRATOR_PASSWORD:migrator_dev_password}
+  datasource:
+    password: ${DB_APP_PASSWORD:app_dev_password}
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+
+timbertrack:
+  dev:
+    # A first admin user is created on start-up if there is none. Change the password in .env.
+    admin-password: ${TT_DEV_ADMIN_PASSWORD:Dev-Admin-Password-2026}
+
+logging:
+  level:
+    lk.timbertrack: DEBUG
+    org.hibernate.SQL: INFO
