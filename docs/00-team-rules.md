@@ -1,5 +1,7 @@
 # Team rules (read this first)
 
+How to build your FR step by step: [16-developer-guide.md](16-developer-guide.md).
+
 These rules apply to all 24 developers for the whole week (Monday 14 to Sunday 20 December 2026).
 The admins are **@chathuka55** and **@Pasinduteshan7**. When in doubt, ask them before you push.
 

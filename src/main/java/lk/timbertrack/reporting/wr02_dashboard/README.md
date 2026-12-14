@@ -4,12 +4,12 @@
 | --- | --- |
 | Package | `src/main/java/lk/timbertrack/reporting/wr02_dashboard` |
 | Java package | `lk.timbertrack.reporting.wr02_dashboard` |
-| Frontend folder | `src/modules/(app)/dashboard` in timber-frontend |
+| Frontend folder | `src/app/(app)/dashboard` in timber-frontend |
 | Branch | `feature/wr-02-dashboard` |
 | Owner (week plan) | Lead B - @Pasinduteshan7 |
 | Permission area | any signed-in user (rows are limited to the current user) |
 
-Read [docs/02-architecture.md](../../../../../../../docs/02-architecture.md) first if this is your first FR.
+Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
 
 ## Endpoints
 
@@ -54,4 +54,4 @@ wr02_dashboard/
 
 - Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
 - `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/(app)/dashboard` works against your endpoints.
+- The frontend screen in `src/app/(app)/dashboard` works against your endpoints.

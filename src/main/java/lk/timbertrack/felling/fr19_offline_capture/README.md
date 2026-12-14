@@ -9,7 +9,7 @@
 | Owner (week plan) | D10 |
 | Permission area | `TREES_FELLING` |
 
-Read [docs/02-architecture.md](../../../../../../../docs/02-architecture.md) first if this is your first FR.
+Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
 
 ## Endpoints
 

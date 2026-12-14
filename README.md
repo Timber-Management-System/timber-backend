@@ -27,6 +27,9 @@ Run the build and every test (no Docker needed: tests start their own PostgreSQL
 
 ## Read these first
 
+**New here? Start with [docs/16-developer-guide.md](docs/16-developer-guide.md)**: the full step-by-step guide for building your FR,
+with your assignment, recipes and two complete, tested examples.
+
 | Doc | What it covers |
 | --- | --- |
 | [docs/00-team-rules.md](docs/00-team-rules.md) | **The rules every developer must follow this week** |
@@ -45,6 +48,7 @@ Run the build and every test (no Docker needed: tests start their own PostgreSQL
 | [docs/13-fr-index.md](docs/13-fr-index.md) | Every FR with its package, endpoints and state |
 | [docs/14-deployment.md](docs/14-deployment.md) | Render (test) and Hostinger VPS (production) |
 | [docs/15-github-rulesets.md](docs/15-github-rulesets.md) | Branch ruleset, required checks, CodeQL (admins) |
+| [docs/16-developer-guide.md](docs/16-developer-guide.md) | **How to build your FR step by step, with tested examples** |
 
 Your own FR package also has a `README.md` with its endpoints, tables, business rules and TODO list.
 

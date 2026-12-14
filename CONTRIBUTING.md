@@ -29,6 +29,7 @@ This guide is for every developer on the TimberTrack backend. Read [docs/00-team
 
 - Find your name and FRs in [docs/12-team-plan-1-week.md](docs/12-team-plan-1-week.md).
 - Open an issue with the **FR task** template, assign it to yourself.
+- Read [docs/16-developer-guide.md](docs/16-developer-guide.md): the step-by-step guide for building an FR.
 - Open your package README, for example `src/main/java/lk/timbertrack/site/fr12_tree_approval/README.md`. It lists every TODO.
 
 ## 3. Branch names

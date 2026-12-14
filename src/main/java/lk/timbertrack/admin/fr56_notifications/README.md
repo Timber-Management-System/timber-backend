@@ -9,7 +9,7 @@
 | Owner (week plan) | D01 |
 | Permission area | any signed-in user (rows are limited to the current user) |
 
-Read [docs/02-architecture.md](../../../../../../../docs/02-architecture.md) first if this is your first FR.
+Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
 
 ## Endpoints
 
