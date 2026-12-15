@@ -34,7 +34,8 @@ public class GlobalExceptionHandler {
         if (ex.getCode().httpStatus() >= 500) {
             log.warn("{}: {}", ex.getCode().name(), ex.getMessage());
         }
-        return body(ex.getCode(), ex.getMessage(), List.of());
+        return ResponseEntity.status(ex.getCode().httpStatus())
+                .body(new ApiError(ex.getCode().name(), ex.getMessage(), List.of(), MDC.get(TraceIdFilter.MDC_KEY), ex.getDetails()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
