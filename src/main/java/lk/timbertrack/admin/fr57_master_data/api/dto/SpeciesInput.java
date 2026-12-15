@@ -23,5 +23,7 @@ public record SpeciesInput(
         @NotNull @Size(max = 20) List<@NotBlank @Size(max = 20) String> allowedGrades,
         boolean protectedSpecies,
         boolean specialPermit,
-        @Size(max = 300) String legalReference) {
+        @Size(max = 300) String legalReference,
+        /** Optional on PUT: when sent and stale, the save is refused with 409 VERSION_CONFLICT. */
+        Long version) {
 }

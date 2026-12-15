@@ -58,7 +58,11 @@ class MasterDataIntegrationTest extends ApiTestBase {
         JsonNode updated = body(call(putJson("/api/v1/master-data/species/{c}", edit, code)).andExpect(status().isOk()));
         assertThat(updated.get("nameEn").asText()).isEqualTo("Black ebony");
         assertThat(updated.get("protectedSpecies").asBoolean()).isFalse();
-        Map<String, Object> renamed = species(code() , false);
+        Map<String, Object> stale = species(code, false);
+        stale.put("version", 0);
+        call(putJson("/api/v1/master-data/species/{c}", stale, code))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+        Map<String, Object> renamed = species(code(), false);
         call(putJson("/api/v1/master-data/species/{c}", renamed, code)).andExpect(status().isBadRequest());
 
         call(postJson("/api/v1/master-data/species/{c}/deactivate", Map.of("reason", " "), code)).andExpect(status().isBadRequest());

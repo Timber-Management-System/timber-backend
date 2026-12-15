@@ -129,6 +129,10 @@ public class SpeciesService {
         if (in.code() != null && !normal(in.code()).equals(before.code())) {
             throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "The species code cannot change");
         }
+        if (in.version() != null && in.version() != before.version()) {
+            throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This species was changed by someone else (you have version "
+                    + in.version() + ", the current version is " + before.version() + "). Reload it and try again.");
+        }
         jdbc.update("""
                 UPDATE admin.species
                    SET scientific_name = :scientific, common_name = :nameEn, name_si = :nameSi, name_ta = :nameTa,

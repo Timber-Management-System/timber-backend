@@ -86,29 +86,29 @@ class ApplicationIntegrationTest {
     @Test
     void createListUpdateAndVersionConflict() throws Exception {
         String code = "T" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        JsonNode created = read(mvc.perform(post("/api/v1/master-data/species").with(user(maker)).with(csrf())
+        JsonNode created = read(mvc.perform(post("/api/v1/procurement/suppliers").with(user(maker)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"" + code + "\",\"commonName\":\"Test species\",\"densityKgM3\":600.5}"))
+                        .content("{\"supplierCode\":\"" + code + "\",\"name\":\"Test supplier\",\"paymentTermsDays\":30}"))
                 .andExpect(status().isCreated()).andReturn());
         long id = created.get("id").asLong();
         assertThat(created.get("version").asLong()).isZero();
-        assertThat(created.get("active").asBoolean()).isTrue();
+        assertThat(created.get("status").asText()).isEqualTo("PENDING");
 
-        mvc.perform(get("/api/v1/master-data/species").param("q", code.toLowerCase()).param("pageSize", "500").with(user(maker)))
+        mvc.perform(get("/api/v1/procurement/suppliers").param("q", code.toLowerCase()).param("pageSize", "500").with(user(maker)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.pageSize").value(100));
 
-        mvc.perform(put("/api/v1/master-data/species/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"localName\":\"Updated\",\"version\":0}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.commonName").value("Test species"));
+        mvc.perform(put("/api/v1/procurement/suppliers/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contactName\":\"Updated\",\"version\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.name").value("Test supplier"));
 
-        mvc.perform(put("/api/v1/master-data/species/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"localName\":\"Stale\",\"version\":0}"))
+        mvc.perform(put("/api/v1/procurement/suppliers/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contactName\":\"Stale\",\"version\":0}"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
 
-        Integer audits = jdbc.queryForObject("SELECT count(*) FROM admin.audit_log WHERE entity_type = 'admin.species' AND entity_id = ?", Integer.class, id);
+        Integer audits = jdbc.queryForObject("SELECT count(*) FROM admin.audit_log WHERE entity_type = 'procurement.suppliers' AND entity_id = ?", Integer.class, id);
         assertThat(audits).isEqualTo(2);
     }
 
@@ -136,9 +136,9 @@ class ApplicationIntegrationTest {
         jdbc.update("DELETE FROM auth.user_roles WHERE user_id = ?", auditor.getId());
         jdbc.update("INSERT INTO auth.user_roles (user_id, role_id) SELECT ?, id FROM auth.roles WHERE code = 'AUDITOR'", auditor.getId());
         AppUserDetails readOnly = (AppUserDetails) userDetails.loadUserByUsername("auditor@test.local");
-        mvc.perform(get("/api/v1/master-data/species").with(user(readOnly))).andExpect(status().isOk());
-        mvc.perform(post("/api/v1/master-data/species").with(user(readOnly)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"NOPE\",\"commonName\":\"x\"}"))
+        mvc.perform(get("/api/v1/procurement/suppliers").with(user(readOnly))).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/procurement/suppliers").with(user(readOnly)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"supplierCode\":\"NOPE\",\"name\":\"x\"}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
@@ -180,14 +180,14 @@ class ApplicationIntegrationTest {
     @Test
     void idempotencyKeyReplaysTheFirstResponse() throws Exception {
         String key = UUID.randomUUID().toString();
-        String body = "{\"code\":\"IDEM-" + key.substring(0, 6) + "\",\"commonName\":\"Once\"}";
-        JsonNode first = read(mvc.perform(post("/api/v1/master-data/species").header("Idempotency-Key", key).with(user(maker)).with(csrf())
+        String body = "{\"supplierCode\":\"IDEM-" + key.substring(0, 6) + "\",\"name\":\"Once\"}";
+        JsonNode first = read(mvc.perform(post("/api/v1/procurement/suppliers").header("Idempotency-Key", key).with(user(maker)).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated()).andReturn());
-        JsonNode second = read(mvc.perform(post("/api/v1/master-data/species").header("Idempotency-Key", key).with(user(maker)).with(csrf())
+        JsonNode second = read(mvc.perform(post("/api/v1/procurement/suppliers").header("Idempotency-Key", key).with(user(maker)).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated()).andReturn());
         assertThat(second.get("id").asLong()).isEqualTo(first.get("id").asLong());
-        mvc.perform(post("/api/v1/master-data/species").header("Idempotency-Key", key).with(user(maker)).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"OTHER\",\"commonName\":\"Other\"}"))
+        mvc.perform(post("/api/v1/procurement/suppliers").header("Idempotency-Key", key).with(user(maker)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"supplierCode\":\"OTHER\",\"name\":\"Other\"}"))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
     }
 
