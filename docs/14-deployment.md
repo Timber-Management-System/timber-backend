@@ -18,6 +18,8 @@ The frontend stays on Vercel. Its API URL points at the test or production API.
 | `TT_CORS_ALLOWED_ORIGINS` | the frontend URL(s), comma separated, for example `https://timbertrack.vercel.app` |
 | `TT_COOKIE_SAME_SITE` | `lax` when the frontend and API share a parent domain; `none` when they are on different sites (Render test) |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP for notifications and password reset |
+| `TT_MFA_ENCRYPTION_KEY` | encrypts authenticator (MFA) secrets: `openssl rand -base64 32`. Set it once and never change it; without it MFA set-up is switched off |
+| `TT_FRONTEND_URL`, `TT_MAIL_FROM` | where password reset and invite e-mails link to, and their sender |
 | `TT_API_DOCS_ENABLED` | `true` to show Swagger UI (test server only) |
 | `TT_FILES_ROOT` | folder for uploads (a persistent volume) |
 

@@ -1,18 +1,22 @@
 package lk.timbertrack.useraccess.fr01_authentication.api;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import lk.timbertrack.useraccess.fr01_authentication.api.dto.ChangePasswordRequest;
-import lk.timbertrack.useraccess.fr01_authentication.api.dto.CsrfResponse;
-import lk.timbertrack.useraccess.fr01_authentication.api.dto.LoginRequest;
-import lk.timbertrack.useraccess.fr01_authentication.api.dto.MeResponse;
-import lk.timbertrack.useraccess.fr01_authentication.service.AuthService;
-import lk.timbertrack.core.error.NotImplementedYetException;
-import lk.timbertrack.core.web.ApiPaths;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import lk.timbertrack.core.web.ApiPaths;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.ChangePasswordRequest;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.CsrfResponse;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.ForgotPasswordRequest;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.LoginRequest;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.LoginResponse;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.MeResponse;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.MfaEnrolResponse;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.MfaVerifyRequest;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.ResetPasswordRequest;
+import lk.timbertrack.useraccess.fr01_authentication.service.AuthService;
+import lk.timbertrack.useraccess.fr01_authentication.service.PasswordResetService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,7 +28,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * FR-01 Authentication. Frontend flow: GET /auth/csrf (sets the XSRF-TOKEN cookie), then POST /auth/login with
- * header X-XSRF-TOKEN. The tms_session cookie then signs every request. GET /auth/me returns roles and permissions.
+ * header X-XSRF-TOKEN. If the answer is next = MFA, POST /auth/mfa/verify with the authenticator code. The
+ * tms_session cookie then signs every request. GET /auth/me returns the user, roles and permissions.
  */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/auth")
@@ -32,9 +37,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService auth;
+    private final PasswordResetService reset;
 
-    public AuthController(AuthService auth) {
+    public AuthController(AuthService auth, PasswordResetService reset) {
         this.auth = auth;
+        this.reset = reset;
     }
 
     @GetMapping("/csrf")
@@ -44,9 +51,23 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    @Operation(summary = "Sign in with e-mail and password")
-    public MeResponse login(@Valid @RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
+    @Operation(summary = "Sign in with e-mail or employee ID and password",
+            description = "next = DONE: signed in (user fields follow). next = MFA: send the authenticator code to /auth/mfa/verify.")
+    public LoginResponse login(@Valid @RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
         return auth.login(body, request, response);
+    }
+
+    @PostMapping("/mfa/verify")
+    @Operation(summary = "Send the authenticator or backup code",
+            description = "During sign-in it finishes the sign-in. When signed in after /auth/mfa/enrol it switches MFA on.")
+    public LoginResponse verifyMfa(@Valid @RequestBody MfaVerifyRequest body, HttpServletRequest request, HttpServletResponse response) {
+        return auth.verifyMfa(body, request, response);
+    }
+
+    @PostMapping("/mfa/enrol")
+    @Operation(summary = "Start authenticator (TOTP) set-up: QR code, secret and backup codes, shown once")
+    public MfaEnrolResponse enrolMfa() {
+        return auth.enrolMfa();
     }
 
     @PostMapping("/logout")
@@ -65,35 +86,21 @@ public class AuthController {
     @PostMapping("/password/change")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Change my password")
-    public void changePassword(@Valid @RequestBody ChangePasswordRequest body) {
-        auth.changePassword(body);
+    public void changePassword(@Valid @RequestBody ChangePasswordRequest body, HttpServletRequest request) {
+        auth.changePassword(body, request);
     }
 
     @PostMapping("/password/forgot")
-    @Operation(summary = "Send a password reset e-mail (not built yet)")
-    public JsonNode forgotPassword(@RequestBody(required = false) JsonNode body) {
-        // TODO(FR-01): create a random token, store only its SHA-256 in auth.password_reset_tokens (expires in 30 min),
-        // e-mail the link. Always answer 202 so nobody can find out which e-mails exist.
-        throw new NotImplementedYetException("FR-01", "forgot password");
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @Operation(summary = "E-mail a 6-digit reset code (same answer whether or not the e-mail exists)")
+    public void forgotPassword(@Valid @RequestBody ForgotPasswordRequest body, HttpServletRequest request) {
+        reset.forgot(body.email(), request.getRemoteAddr());
     }
 
     @PostMapping("/password/reset")
-    @Operation(summary = "Set a new password with a reset token (not built yet)")
-    public JsonNode resetPassword(@RequestBody(required = false) JsonNode body) {
-        // TODO(FR-01): look up the token hash, check expires_at and used_at, set the password, mark the token used.
-        throw new NotImplementedYetException("FR-01", "reset password");
-    }
-
-    @PostMapping("/mfa/enrol")
-    @Operation(summary = "Start TOTP (authenticator app) enrolment (not built yet)")
-    public JsonNode enrolMfa(@RequestBody(required = false) JsonNode body) {
-        // TODO(FR-01): dev.samstevens.totp is already a dependency. Store the secret encrypted in auth.user_mfa.
-        throw new NotImplementedYetException("FR-01", "MFA enrolment");
-    }
-
-    @PostMapping("/mfa/verify")
-    @Operation(summary = "Check a TOTP code (not built yet)")
-    public JsonNode verifyMfa(@RequestBody(required = false) JsonNode body) {
-        throw new NotImplementedYetException("FR-01", "MFA verification");
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Set a new password with the e-mailed code")
+    public void resetPassword(@Valid @RequestBody ResetPasswordRequest body, HttpServletRequest request) {
+        reset.reset(body.email(), body.code(), body.newPassword(), request.getRemoteAddr());
     }
 }

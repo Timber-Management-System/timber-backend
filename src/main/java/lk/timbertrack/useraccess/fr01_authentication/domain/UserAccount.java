@@ -49,6 +49,18 @@ public class UserAccount extends BaseEntity implements HasStatus {
     @Column(name = "password_changed")
     private Instant passwordChanged;
 
+    @Column(name = "employee_id")
+    private String employeeId;
+
+    @Column(name = "site_team")
+    private String siteTeam;
+
+    @Column(name = "language", nullable = false)
+    private String language = "en";
+
+    @Column(name = "must_change_password", nullable = false)
+    private Boolean mustChangePassword = Boolean.FALSE;
+
     public String getEmail() {
         return email;
     }
@@ -137,5 +149,37 @@ public class UserAccount extends BaseEntity implements HasStatus {
 
     public void setPasswordChanged(Instant passwordChanged) {
         this.passwordChanged = passwordChanged;
+    }
+
+    public String getEmployeeId() {
+        return employeeId;
+    }
+
+    public void setEmployeeId(String employeeId) {
+        this.employeeId = employeeId;
+    }
+
+    public String getSiteTeam() {
+        return siteTeam;
+    }
+
+    public void setSiteTeam(String siteTeam) {
+        this.siteTeam = siteTeam;
+    }
+
+    public String getLanguage() {
+        return language;
+    }
+
+    public void setLanguage(String language) {
+        this.language = language;
+    }
+
+    public Boolean getMustChangePassword() {
+        return mustChangePassword;
+    }
+
+    public void setMustChangePassword(Boolean mustChangePassword) {
+        this.mustChangePassword = mustChangePassword;
     }
 }

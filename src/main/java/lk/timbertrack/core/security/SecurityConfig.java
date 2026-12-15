@@ -47,8 +47,9 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionFixation(f -> f.changeSessionId()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/password/forgot",
-                                "/api/v1/auth/password/reset").permitAll()
+                        // mfa/verify finishes a half-done sign-in, so the user is not signed in yet (FR-01.4).
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/mfa/verify",
+                                "/api/v1/auth/password/forgot", "/api/v1/auth/password/reset").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/api/**").authenticated()

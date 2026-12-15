@@ -29,6 +29,12 @@ public class Role extends BaseEntity {
     @Column(name = "active", nullable = false)
     private Boolean active = Boolean.TRUE;
 
+    @Column(name = "mfa_required", nullable = false)
+    private Boolean mfaRequired = Boolean.FALSE;
+
+    @Column(name = "external", nullable = false)
+    private Boolean external = Boolean.FALSE;
+
     public String getCode() {
         return code;
     }
@@ -67,5 +73,21 @@ public class Role extends BaseEntity {
 
     public void setActive(Boolean active) {
         this.active = active;
+    }
+
+    public Boolean getMfaRequired() {
+        return mfaRequired;
+    }
+
+    public void setMfaRequired(Boolean mfaRequired) {
+        this.mfaRequired = mfaRequired;
+    }
+
+    public Boolean getExternal() {
+        return external;
+    }
+
+    public void setExternal(Boolean external) {
+        this.external = external;
     }
 }

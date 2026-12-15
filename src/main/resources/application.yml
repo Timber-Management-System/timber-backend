@@ -93,6 +93,13 @@ timbertrack:
     admin-password: ${TT_DEV_ADMIN_PASSWORD:}
   jobs:
     enabled: ${TT_JOBS_ENABLED:true}
+  auth:
+    # FR-01 MFA secrets are encrypted with this key (base64, 32 bytes: openssl rand -base64 32).
+    # Empty: dev and test use a fixed development key; production switches MFA off.
+    mfa-encryption-key: ${TT_MFA_ENCRYPTION_KEY:}
+    # Reset and invite e-mails link to <frontend-url>/reset-password?email=...&code=...
+    frontend-url: ${TT_FRONTEND_URL:http://localhost:3000}
+    mail-from: ${TT_MAIL_FROM:TimberTrack <no-reply@timbertrack.local>}
 
 logging:
   pattern:

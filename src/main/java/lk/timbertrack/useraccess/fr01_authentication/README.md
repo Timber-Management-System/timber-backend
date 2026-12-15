@@ -19,14 +19,14 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | Method | Path | Permission | State | What it does |
 | --- | --- | --- | --- | --- |
 | GET | /api/v1/auth/csrf | public | Works | Sets the XSRF-TOKEN cookie |
-| POST | /api/v1/auth/login | public | Works | Sign in (session cookie tms_session), locks after 5 failures for 15 min |
+| POST | /api/v1/auth/login | public | Works | Sign in with e-mail or employee ID; `remember` keeps the session 30 days. Answers `next: DONE` (user fields follow) or `next: MFA`. Locks after 5 failures for 15 min |
+| POST | /api/v1/auth/mfa/verify | public | Works | Finishes a sign-in with the authenticator or backup code (`trustDevice` skips MFA on this browser for 30 days); when signed in, confirms enrolment |
+| POST | /api/v1/auth/mfa/enrol | signed in | Works | Start TOTP set-up: QR code, secret and 10 backup codes (shown once) |
 | POST | /api/v1/auth/logout | signed in | Works | Sign out |
-| GET | /api/v1/auth/me | signed in | Works | Current user, roles and permissions |
-| POST | /api/v1/auth/password/change | signed in | Works | Change own password (last 5 not reused) |
-| POST | /api/v1/auth/password/forgot | public | 501 TODO | E-mail a reset link (token in auth.password_reset_tokens) |
-| POST | /api/v1/auth/password/reset | public | 501 TODO | Set a new password with the reset token |
-| POST | /api/v1/auth/mfa/enrol | signed in | 501 TODO | Start TOTP enrolment (auth.user_mfa) |
-| POST | /api/v1/auth/mfa/verify | signed in | 501 TODO | Confirm a TOTP code |
+| GET | /api/v1/auth/me | signed in | Works | Current user, main role, roles, permissions, MFA state, mustChangePassword |
+| POST | /api/v1/auth/password/change | signed in | Works | Change own password (policy, last 5 not reused) |
+| POST | /api/v1/auth/password/forgot | public | Works | E-mail a 6-digit code (30 min, single use); 202 whether or not the e-mail exists |
+| POST | /api/v1/auth/password/reset | public | Works | Set a new password with the e-mailed code |
 
 ## Tables owned by this FR
 
@@ -44,6 +44,11 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__auth_tables.sql`.
 Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
 
+## Error codes
+
+`INVALID_CREDENTIALS` 401, `ACCOUNT_LOCKED` 423, `ACCOUNT_DEACTIVATED` 403, `INVALID_CODE` 400, `PASSWORD_POLICY` 400,
+`WRONG_CURRENT_PASSWORD` 400, `PASSWORD_CHANGE_REQUIRED` 403 (enum `service/AuthErrorCode.java`, names match the frontend).
+
 ## Business rules
 
 No business rule is owned by this FR.
@@ -52,9 +57,13 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/AuthService.java` → forgot / reset password: create a token (store only its SHA-256 hash), e-mail the link, expire it after 30 minutes, use it once.
-- [ ] `service/AuthService.java` → MFA enrol / verify with `dev.samstevens.totp` (secret stored encrypted in auth.user_mfa).
-- [ ] Tests: add `src/test/java/lk/timbertrack/useraccess/fr01_authentication/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/PasswordResetService.java` → forgot / reset password: 6-digit code, only SHA-256 stored, 30 minutes, single use, cancelled after 5 wrong codes.
+- [x] `service/MfaService.java` → MFA enrol / verify with `dev.samstevens.totp` (secret AES-GCM encrypted with `TT_MFA_ENCRYPTION_KEY`), backup codes, trusted devices.
+- [x] `service/AuthService.java` → sign in with e-mail or employee ID, remember me, MFA step, audit of sign-in, failed sign-in and sign-out.
+- [x] `service/PasswordPolicy.java` → 8+ characters with an upper-case letter, a number and a symbol (FR-01.11).
+- [x] `api/PasswordChangeGuard.java` → users flagged "must change password" can only use /auth until they do (FR-01.12).
+- [x] Tests: `src/test/java/lk/timbertrack/useraccess/fr01_authentication/AuthenticationIntegrationTest.java`.
+- [ ] Later: list and sign out own device sessions (FR-01.9), own profile `GET/PUT /auth/me/profile` (FR-01.13).
 
 Find every place quickly: search the package for `TODO(FR-01)` and `NotImplementedYetException`.
 
