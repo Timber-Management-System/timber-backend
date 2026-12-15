@@ -298,6 +298,13 @@ public class TreeSurveyService {
                 v.species(), v.protectedSpecies(), v.status(), v.volume()));
     }
 
+    /** FR-13: the trees of one species that are in one of the given statuses, oldest first. */
+    @Transactional(readOnly = true)
+    public List<Long> treeIdsOfSpecies(Long speciesId, Set<String> statuses) {
+        return jdbc.queryForList("SELECT id FROM site.trees WHERE species_id = :species AND status IN (:statuses) ORDER BY id",
+                new MapSqlParameterSource("species", speciesId).addValue("statuses", statuses), Long.class);
+    }
+
     /**
      * FR-12 (approve, reject), FR-13 (protect) and FR-16 (felled, and back when a felling record is voided) move a tree
      * from one status to the next. The caller checks its own rules first (BR-02, BR-07); this checks the move is allowed
