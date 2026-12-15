@@ -89,4 +89,13 @@ public class RoleController {
     public RolePermissionResponse addRolePermission(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody RolePermissionRequest request) {
         return service.addRolePermission(id, request);
     }
+
+    @PutMapping("/{id}/permissions")
+    @RequirePermission(area = Area.USERS_SETTINGS, action = Action.UPDATE)
+    @Operation(summary = "Set the permissions of a role",
+            description = "Body: a list of { area, canCreate, canRead, canUpdate, canApprove }. Listed areas are set (missing flags = false); "
+                    + "other areas keep their rights. The Administrator role cannot be changed. Applies at the user's next sign-in.")
+    public List<RolePermissionResponse> setPermissions(@PathVariable Long id, @RequestBody List<RolePermissionRequest> request) {
+        return service.setPermissions(id, request);
+    }
 }
