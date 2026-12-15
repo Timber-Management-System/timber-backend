@@ -266,6 +266,12 @@ public class SiteLotService {
         return find(lotId).map(SiteLotService::ref);
     }
 
+    /** Lots that are not closed, by site and lot (FR-11 tree survey, FR-14 replanting, FR-15 work orders drop-downs). */
+    @Transactional(readOnly = true)
+    public List<LotRef> openLots() {
+        return jdbc.query(VIEW + " WHERE v.status <> 'CLOSED' ORDER BY lower(v.site_name), lower(v.lot_no), v.id", (rs, i) -> ref(view(rs)));
+    }
+
     /** A lot by site name (or site code) and lot number, case ignored. */
     @Transactional(readOnly = true)
     public Optional<LotRef> findLot(String site, String lotNo) {
