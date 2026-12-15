@@ -146,8 +146,9 @@ class ApplicationIntegrationTest {
     void workflowAndMakerChecker() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 6);
         JsonNode licence = read(mvc.perform(post("/api/v1/licence-permit/licences").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"licenceNo\":\"LIC-" + suffix + "\",\"holderName\":\"Test Timber\",\"expiresOn\":\"2030-12-31\"}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("ACTIVE")).andReturn());
+                .content("{\"licenceNumber\":\"LIC-" + suffix + "\",\"licenceType\":\"TIMBER_DEALER\",\"issuingAuthority\":\"Forest Department\","
+                        + "\"issueDate\":\"2026-01-01\",\"expiryDate\":\"2030-12-31\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("active")).andReturn());
         JsonNode permit = read(mvc.perform(post("/api/v1/licence-permit/felling-permits").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"permitNo\":\"FP-" + suffix + "\",\"licenceId\":" + licence.get("id").asLong() + ",\"totalQuotaM3\":120.5}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("DRAFT")).andReturn());
