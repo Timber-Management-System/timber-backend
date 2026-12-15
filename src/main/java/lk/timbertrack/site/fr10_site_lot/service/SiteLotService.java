@@ -272,6 +272,12 @@ public class SiteLotService {
         return jdbc.query(VIEW + " WHERE v.status <> 'CLOSED' ORDER BY lower(v.site_name), lower(v.lot_no), v.id", (rs, i) -> ref(view(rs)));
     }
 
+    /** Every lot, closed ones too (FR-14 replanting happens after felling is finished). */
+    @Transactional(readOnly = true)
+    public List<LotRef> allLots() {
+        return jdbc.query(VIEW + " ORDER BY lower(v.site_name), lower(v.lot_no), v.id", (rs, i) -> ref(view(rs)));
+    }
+
     /** A lot by site name (or site code) and lot number, case ignored. */
     @Transactional(readOnly = true)
     public Optional<LotRef> findLot(String site, String lotNo) {
