@@ -13,6 +13,8 @@ import lk.timbertrack.core.web.OnCreate;
 import lk.timbertrack.core.web.OnUpdate;
 import lk.timbertrack.core.web.PageQuery;
 import lk.timbertrack.core.web.PageResponse;
+import lk.timbertrack.useraccess.fr02_user_management.api.dto.AdminResetPasswordRequest;
+import lk.timbertrack.useraccess.fr02_user_management.api.dto.OpenItemResponse;
 import lk.timbertrack.useraccess.fr02_user_management.api.dto.UserRequest;
 import lk.timbertrack.useraccess.fr02_user_management.api.dto.UserResponse;
 import lk.timbertrack.useraccess.fr02_user_management.service.UserService;
@@ -90,9 +92,32 @@ public class UserController {
 
     @PostMapping("/{id}/deactivate")
     @RequirePermission(area = Area.USERS_SETTINGS, action = Action.UPDATE)
-    @Operation(summary = "Deactivate a user (BR-09: users are never deleted)")
+    @Operation(summary = "Deactivate a user (reason required; BR-09: users are never deleted)")
     public UserResponse deactivate(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
         return service.deactivate(id, body);
+    }
+
+    @PostMapping("/{id}/reactivate")
+    @RequirePermission(area = Area.USERS_SETTINGS, action = Action.UPDATE)
+    @Operation(summary = "Reactivate a deactivated user")
+    public UserResponse reactivate(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
+        return service.reactivate(id, body);
+    }
+
+    @PostMapping("/{id}/reset-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @RequirePermission(area = Area.USERS_SETTINGS, action = Action.UPDATE)
+    @Operation(summary = "Reset a user's password: e-mail a code (link) or set a temporary password",
+            description = "Optionally unlock the account and make the user change the password at the next sign-in.")
+    public void resetPassword(@PathVariable Long id, @Validated @RequestBody AdminResetPasswordRequest body) {
+        service.resetPassword(id, body);
+    }
+
+    @GetMapping("/{id}/open-items")
+    @RequirePermission(area = Area.USERS_SETTINGS, action = Action.READ)
+    @Operation(summary = "Work still assigned to a user (shown before deactivation)")
+    public List<OpenItemResponse> openItems(@PathVariable Long id) {
+        return service.openItems(id);
     }
 
     @GetMapping("/{id}/roles")

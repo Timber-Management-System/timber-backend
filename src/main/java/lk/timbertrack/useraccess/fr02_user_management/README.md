@@ -18,27 +18,37 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 
 | Method | Path | Permission | State | What it does |
 | --- | --- | --- | --- | --- |
-| GET | /api/v1/users | USERS_SETTINGS.READ | Works | List auth.users (paging, filters, sort, q) |
-| GET | /api/v1/users/{id} | USERS_SETTINGS.READ | Works | Get one row |
-| POST | /api/v1/users | USERS_SETTINGS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/users/{id} | USERS_SETTINGS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/users/{id}/lock | USERS_SETTINGS.UPDATE | Works + TODO checks | ACTIVE → LOCKED. Lock a user account. |
-| POST | /api/v1/users/{id}/unlock | USERS_SETTINGS.UPDATE | Works + TODO checks | LOCKED → ACTIVE. Unlock a user account. |
-| POST | /api/v1/users/{id}/deactivate | USERS_SETTINGS.UPDATE | Works + TODO checks | ACTIVE/LOCKED → DEACTIVATED. Deactivate a user (BR-09: users are never deleted). |
+| GET | /api/v1/users | USERS_SETTINGS.READ | Works | List auth.users: paging, sort, `q` or `search`, `role` (code), `status`, `siteTeam` and other filters |
+| GET | /api/v1/users/{id} | USERS_SETTINGS.READ | Works | Get one row (with main role, roles and MFA state) |
+| POST | /api/v1/users | USERS_SETTINGS.CREATE | Works | Create: unique e-mail and employee ID, `role`, `password` or `sendInvite`, `forcePasswordChange`, `requireMfa`, `active` |
+| PUT | /api/v1/users/{id} | USERS_SETTINGS.UPDATE | Works | Partial update with version, including `role` and `active` (deactivate / reactivate) |
+| POST | /api/v1/users/{id}/lock | USERS_SETTINGS.UPDATE | Works | ACTIVE → LOCKED, ends their sessions. Not your own account; not the last admin |
+| POST | /api/v1/users/{id}/unlock | USERS_SETTINGS.UPDATE | Works | LOCKED → ACTIVE, or clears a 5-wrong-passwords lock |
+| POST | /api/v1/users/{id}/deactivate | USERS_SETTINGS.UPDATE | Works | ACTIVE/LOCKED → DEACTIVATED, reason required, ends their sessions (BR-09: never deleted) |
+| POST | /api/v1/users/{id}/reactivate | USERS_SETTINGS.UPDATE | Works | DEACTIVATED → ACTIVE |
+| POST | /api/v1/users/{id}/reset-password | USERS_SETTINGS.UPDATE | Works | `method` link (e-mail a code) or temporary (set a password); optional `unlock`, `forceChange` |
+| GET | /api/v1/users/{id}/open-items | USERS_SETTINGS.READ | Works | Open customer cases and processing orders still assigned to the user (FR-02.6) |
 | GET | /api/v1/users/{id}/roles | USERS_SETTINGS.READ | Works | Role ids of a user |
 | PUT | /api/v1/users/{id}/roles | USERS_SETTINGS.UPDATE | Works | Replace the roles of a user |
-| GET | /api/v1/roles | USERS_SETTINGS.READ | Works | List auth.roles (paging, filters, sort, q) |
+| GET | /api/v1/roles | USERS_SETTINGS.READ | Works | List auth.roles with user counts (paging, filters, sort, q) |
 | GET | /api/v1/roles/{id} | USERS_SETTINGS.READ | Works | Get one row |
-| POST | /api/v1/roles | USERS_SETTINGS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/roles/{id} | USERS_SETTINGS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
+| POST | /api/v1/roles | USERS_SETTINGS.CREATE | Works | Create a custom role from `code` or `name`; `copyFrom` copies another role's permissions (FR-01.25) |
+| PUT | /api/v1/roles/{id} | USERS_SETTINGS.UPDATE | Works | Partial update with version; built-in roles keep their code and stay active |
 | GET | /api/v1/roles/{id}/permissions | USERS_SETTINGS.READ | Works | List auth.role_permissions |
-| POST | /api/v1/roles/{id}/permissions | USERS_SETTINGS.UPDATE | Works + TODO checks | Add a auth.role_permissions row |
+| POST | /api/v1/roles/{id}/permissions | USERS_SETTINGS.UPDATE | Works | Add one area row |
+| PUT | /api/v1/roles/{id}/permissions | USERS_SETTINGS.UPDATE | Works | Set several areas at once; the Administrator role cannot be changed |
 
 ## Tables owned by this FR
 
 None. This FR reads tables owned by other FRs through their services or with read-only SQL (JdbcTemplate) in its own service.
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__reporting_tables.sql`.
+It works on the FR-01 tables (`auth.users`, `auth.roles`, `auth.role_permissions`, `auth.user_roles`). The columns are in
+`V2026_12_14_0902__auth_tables.sql` and `V2026_12_15_0300__fr01_user_profile_and_mfa.sql`.
+
+## Error codes
+
+`EMAIL_TAKEN` 409, `EMPLOYEE_ID_TAKEN` 409, `LAST_ADMIN` 409, `OWN_ACCOUNT` 409, `ROLE_EXISTS` 409, `PASSWORD_POLICY` 400
+(enum `useraccess/fr01_authentication/service/AuthErrorCode.java`).
 Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
 
 ## Business rules
@@ -50,15 +60,12 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/UserService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/UserService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/UserService.java` → `lock`: Lock a user account.
-- [ ] `service/UserService.java` → `unlock`: Unlock a user account.
-- [ ] `service/UserService.java` → `deactivate`: Deactivate a user (BR-09: users are never deleted).
-- [ ] `service/RoleService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/RoleService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/RoleService.java` → `addRolePermission`: check the parent status allows new permissions.
-- [ ] Tests: add `src/test/java/lk/timbertrack/useraccess/fr02_user_management/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/UserService.java` → create: EMAIL_TAKEN, EMPLOYEE_ID_TAKEN, password policy, invite e-mail, role.
+- [x] `service/UserService.java` → update: role, deactivate / reactivate through `active`, forced password change.
+- [x] `service/UserService.java` → lock / unlock / deactivate / reactivate, OWN_ACCOUNT, LAST_ADMIN (FR-02.7), sessions ended.
+- [x] `service/UserService.java` → admin password reset (FR-02.5) and open items (FR-02.6).
+- [x] `service/RoleService.java` → codes (ROLE_EXISTS), built-in roles protected, copy permissions, set permissions, audit.
+- [x] Tests: `src/test/java/lk/timbertrack/useraccess/fr02_user_management/UserManagementIntegrationTest.java`.
 
 Find every place quickly: search the package for `TODO(FR-02)` and `NotImplementedYetException`.
 
