@@ -45,6 +45,9 @@ import org.springframework.test.web.servlet.MvcResult;
 class ApplicationIntegrationTest {
 
     @Autowired
+    private lk.timbertrack.core.reference.ReferenceGenerator references;
+
+    @Autowired
     MockMvc mvc;
     @Autowired
     JdbcTemplate jdbc;
@@ -168,13 +171,15 @@ class ApplicationIntegrationTest {
     }
 
     @Test
-    void referenceNumbersAreGenerated() throws Exception {
-        mvc.perform(post("/api/v1/felling/work-orders").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"instructions\":\"Fell lot 3\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.woNo").value(org.hamcrest.Matchers.startsWith("WO-")))
-                .andExpect(jsonPath("$.status").value("PLANNED"))
-                .andExpect(jsonPath("$.issuedBy").value(maker.getId()));
+    void referenceNumbersAreGenerated() {
+        // PFX-yyyy-nnnnnn, one sequence per prefix and year, never repeated.
+        String year = String.valueOf(lk.timbertrack.core.time.CompanyClock.today().getYear());
+        String first = references.next("REFTEST");
+        String second = references.next("REFTEST");
+        assertThat(first).matches("REFTEST-" + year + "-\\d{6}");
+        assertThat(second).matches("REFTEST-" + year + "-\\d{6}").isNotEqualTo(first);
+        assertThat(Long.parseLong(second.substring(second.lastIndexOf('-') + 1)))
+                .isGreaterThan(Long.parseLong(first.substring(first.lastIndexOf('-') + 1)));
     }
 
     @Test

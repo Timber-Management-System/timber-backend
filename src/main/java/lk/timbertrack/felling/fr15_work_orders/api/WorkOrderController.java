@@ -2,27 +2,23 @@ package lk.timbertrack.felling.fr15_work_orders.api;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
 import lk.timbertrack.core.security.RequirePermission;
-import lk.timbertrack.core.web.ActionRequest;
 import lk.timbertrack.core.web.ApiPaths;
-import lk.timbertrack.core.web.OnCreate;
-import lk.timbertrack.core.web.OnUpdate;
 import lk.timbertrack.core.web.PageQuery;
 import lk.timbertrack.core.web.PageResponse;
-import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderEquipmentRequest;
-import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderEquipmentResponse;
-import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderEventRequest;
-import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderEventResponse;
-import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderRequest;
-import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderResponse;
-import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderTreeRequest;
-import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderTreeResponse;
+import lk.timbertrack.felling.fr15_work_orders.api.dto.AddWorkOrderTreeRequest;
+import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderFormOptions;
+import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderInput;
+import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderNoteRequest;
+import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderTreeView;
+import lk.timbertrack.felling.fr15_work_orders.api.dto.WorkOrderView;
 import lk.timbertrack.felling.fr15_work_orders.service.WorkOrderService;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,11 +31,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * FR-15 Work orders: REST endpoints for felling.work_orders.
- * Controllers only translate HTTP to service calls. No business logic and no repositories here.
- * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
- */
+/** FR-15 felling work orders (screen S-04.1). No delete (BR-09): an order is cancelled with a reason. */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/felling/work-orders")
 @Tag(name = "FR-15 Work orders")
@@ -53,96 +45,75 @@ public class WorkOrderController {
 
     @GetMapping
     @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "List work orders", description = "1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
-    public PageResponse<WorkOrderResponse> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
-        return service.list(page, params);
+    @Operation(summary = "List work orders", description = "Newest scheduled date first. q, status, teamId, siteLotId, from / to.")
+    public PageResponse<WorkOrderView> list(@ParameterObject PageQuery page, @RequestParam(required = false) String status,
+            @RequestParam(required = false) String teamId, @RequestParam(required = false) Long siteLotId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return service.list(page, status, teamId, siteLotId, from, to);
+    }
+
+    @GetMapping("/form-options")
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
+    @Operation(summary = "Lots (with their permit), teams, coordinators and equipment for the form")
+    public WorkOrderFormOptions formOptions() {
+        return service.formOptions();
     }
 
     @GetMapping("/{id}")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "Get one work order")
-    public WorkOrderResponse get(@PathVariable Long id) {
+    @Operation(summary = "One work order with its equipment and history")
+    public WorkOrderView get(@PathVariable Long id) {
         return service.get(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.TREES_FELLING, action = Action.CREATE)
-    @Operation(summary = "Create a work order", description = "Send an Idempotency-Key header (UUID) so a retried request does not create a second row.")
-    public WorkOrderResponse create(@Validated(OnCreate.class) @RequestBody WorkOrderRequest request) {
-        return service.create(request);
+    @Operation(summary = "Plan a work order", description = "BR-06: the lot's permit must be ACTIVE and not expired.")
+    public WorkOrderView create(@Validated @RequestBody WorkOrderInput input) {
+        return service.create(input);
     }
 
     @PutMapping("/{id}")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Update a work order", description = "Only non-null fields change. version must match (409 VERSION_CONFLICT if someone saved first).")
-    public WorkOrderResponse update(@PathVariable Long id, @Validated(OnUpdate.class) @RequestBody WorkOrderRequest request) {
-        return service.update(id, request);
+    @Operation(summary = "Change a planned or running work order", description = "409 CLOSED, LOT_LOCKED, VERSION_CONFLICT.")
+    public WorkOrderView update(@PathVariable Long id, @Validated @RequestBody WorkOrderInput input) {
+        return service.update(id, input);
     }
 
     @PostMapping("/{id}/start")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Start felling")
-    public WorkOrderResponse start(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.start(id, body);
+    @Operation(summary = "Start felling (PLANNED → IN_PROGRESS)", description = "BR-06: the permit must be ACTIVE and not expired.")
+    public WorkOrderView start(@PathVariable Long id, @Validated @RequestBody(required = false) WorkOrderNoteRequest body) {
+        return service.start(id, body == null ? null : body.note());
     }
 
     @PostMapping("/{id}/complete")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Mark the work order complete")
-    public WorkOrderResponse complete(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.complete(id, body);
+    @Operation(summary = "Mark the work done (IN_PROGRESS → COMPLETED)")
+    public WorkOrderView complete(@PathVariable Long id, @Validated @RequestBody(required = false) WorkOrderNoteRequest body) {
+        return service.complete(id, body == null ? null : body.note());
     }
 
     @PostMapping("/{id}/cancel")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.APPROVE)
-    @Operation(summary = "Cancel with a reason")
-    public WorkOrderResponse cancel(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.cancel(id, body);
+    @Operation(summary = "Cancel with a reason (PLANNED / IN_PROGRESS → CANCELLED)", description = "note: reason of 10+ characters.")
+    public WorkOrderView cancel(@PathVariable Long id, @Validated @RequestBody WorkOrderNoteRequest body) {
+        return service.cancel(id, body.note());
     }
 
     @GetMapping("/{id}/trees")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "List the trees of one work order")
-    public List<WorkOrderTreeResponse> listTrees(@PathVariable Long id) {
-        return service.listTrees(id);
+    @Operation(summary = "Trees on the work order")
+    public List<WorkOrderTreeView> trees(@PathVariable Long id) {
+        return service.trees(id);
     }
 
     @PostMapping("/{id}/trees")
-    @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Add a row to the trees of one work order")
-    public WorkOrderTreeResponse addWorkOrderTree(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody WorkOrderTreeRequest request) {
-        return service.addWorkOrderTree(id, request);
-    }
-
-    @GetMapping("/{id}/equipment")
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "List the equipment of one work order")
-    public List<WorkOrderEquipmentResponse> listEquipment(@PathVariable Long id) {
-        return service.listEquipment(id);
-    }
-
-    @PostMapping("/{id}/equipment")
-    @ResponseStatus(HttpStatus.CREATED)
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Add a row to the equipment of one work order")
-    public WorkOrderEquipmentResponse addWorkOrderEquipment(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody WorkOrderEquipmentRequest request) {
-        return service.addWorkOrderEquipment(id, request);
-    }
-
-    @GetMapping("/{id}/events")
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "List the events of one work order")
-    public List<WorkOrderEventResponse> listEvents(@PathVariable Long id) {
-        return service.listEvents(id);
-    }
-
-    @PostMapping("/{id}/events")
-    @ResponseStatus(HttpStatus.CREATED)
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Add a row to the events of one work order")
-    public WorkOrderEventResponse addWorkOrderEvent(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody WorkOrderEventRequest request) {
-        return service.addWorkOrderEvent(id, request);
+    @Operation(summary = "Put an approved tree of the lot on the order", description = "409 TREE_ASSIGNED, TARGET_REACHED; 422 TREE_NOT_ON_LOT, TREE_NOT_APPROVED.")
+    public List<WorkOrderTreeView> addTree(@PathVariable Long id, @Validated @RequestBody AddWorkOrderTreeRequest body) {
+        return service.addTree(id, body.treeId());
     }
 }
