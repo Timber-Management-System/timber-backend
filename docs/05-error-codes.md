@@ -23,10 +23,29 @@ no stack traces.
 | `FILE_TOO_LARGE` | 413 | Upload is bigger than the limit |
 | `FILE_TYPE_NOT_ALLOWED` | 415 | Upload type is not allowed (checked on the content, not the name) |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | Same Idempotency-Key with a different body |
-| `ACCOUNT_LOCKED` | 423 | Too many failed sign-ins (15 minutes) or locked by an admin |
+| `ACCOUNT_LOCKED` | 423 | Too many failed sign-ins or codes (15 minutes) or locked by an admin |
 | `RATE_LIMITED` | 429 | Too many requests (sign-in) |
 | `INTERNAL_ERROR` | 500 | A bug. The log has the details under the `traceId` |
 | `NOT_IMPLEMENTED` | 501 | The endpoint exists but its FR is not finished yet |
+
+## User access errors (`useraccess/fr01_authentication/service/AuthErrorCode`)
+
+FR-01 and FR-02 use the names from the SRS and the frontend. Sign-in no longer returns `BAD_CREDENTIALS` or
+`ACCOUNT_DISABLED`: it returns `INVALID_CREDENTIALS` and `ACCOUNT_DEACTIVATED`.
+
+| Code | HTTP | When |
+| --- | --- | --- |
+| `INVALID_CREDENTIALS` | 401 | Wrong e-mail, employee ID or password (never says which) |
+| `ACCOUNT_DEACTIVATED` | 403 | A deactivated user tried to sign in |
+| `PASSWORD_CHANGE_REQUIRED` | 403 | The user must change their password before using the rest of the API |
+| `INVALID_CODE` | 400 | Wrong, used or expired authenticator, backup or reset code |
+| `PASSWORD_POLICY` | 400 | The new password breaks the policy or reuses one of the last 5 |
+| `WRONG_CURRENT_PASSWORD` | 400 | Change password: the current password is wrong |
+| `EMAIL_TAKEN` | 409 | Another user has this e-mail |
+| `EMPLOYEE_ID_TAKEN` | 409 | Another user has this employee ID |
+| `ROLE_EXISTS` | 409 | A role with this code exists |
+| `LAST_ADMIN` | 409 | The change would leave no active Administrator |
+| `OWN_ACCOUNT` | 409 | An admin tried to lock or deactivate their own account |
 
 ## Business rule errors (`businessrules/BusinessRuleCode`)
 

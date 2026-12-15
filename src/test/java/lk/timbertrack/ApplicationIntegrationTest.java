@@ -205,7 +205,7 @@ class ApplicationIntegrationTest {
 
         mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).cookie(xsrf).header("X-XSRF-TOKEN", xsrf.getValue())
                         .content("{\"email\":\"maker@test.local\",\"password\":\"wrong-password\"}"))
-                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("BAD_CREDENTIALS"));
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
 
         MvcResult login = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).cookie(xsrf)
                         .header("X-XSRF-TOKEN", xsrf.getValue())
