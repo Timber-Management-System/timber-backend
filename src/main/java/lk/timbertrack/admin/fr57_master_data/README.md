@@ -13,21 +13,28 @@ Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.m
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+Frontend: `src/modules/audit-admin/fr-57-master-data`. Species are addressed by **code**. Every signed-in user may read.
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/master-data/species | USERS_SETTINGS.READ | Works | List admin.species (paging, filters, sort, q) |
-| GET | /api/v1/master-data/species/{id} | USERS_SETTINGS.READ | Works | Get one row |
-| POST | /api/v1/master-data/species | USERS_SETTINGS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/master-data/species/{id} | USERS_SETTINGS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| GET | /api/v1/master-data/volume-settings | USERS_SETTINGS.READ | Works | List admin.volume_settings (paging, filters, sort, q) |
-| GET | /api/v1/master-data/volume-settings/{id} | USERS_SETTINGS.READ | Works | Get one row |
-| POST | /api/v1/master-data/volume-settings | USERS_SETTINGS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/master-data/volume-settings/{id} | USERS_SETTINGS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/master-data/volume-settings/{id}/submit | USERS_SETTINGS.UPDATE | Works + TODO checks | DRAFT → PENDING. Send the settings for approval. |
-| POST | /api/v1/master-data/volume-settings/{id}/approve | USERS_SETTINGS.APPROVE | Works + TODO checks | PENDING → APPROVED. Approve new volume settings. BR-07: approver must not be the maker. BR-13: retire the previous APPROVED row in the same transaction. |
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/master-data/species | signed in | Species with usage counts; filters q, status=all/active/inactive, protection=all/protected/other |
+| GET | /api/v1/master-data/species/summary | signed in | Active species and protected count |
+| GET | /api/v1/master-data/species/{code} | signed in | One species with where it is used (FR-57.2) |
+| POST | /api/v1/master-data/species | USERS_SETTINGS.CREATE | Add; 409 DUPLICATE_CODE (codes are never reused) |
+| PUT | /api/v1/master-data/species/{code} | USERS_SETTINGS.UPDATE | Edit everything except the code |
+| POST | /api/v1/master-data/species/{code}/deactivate | USERS_SETTINGS.UPDATE | Reason required; 409 SPECIES_IN_USE with open permits or stock on hand |
+| POST | /api/v1/master-data/species/{code}/reactivate | USERS_SETTINGS.UPDATE | Reactivate |
+| GET | /api/v1/master-data/volume-settings | signed in | Method, bark basis, units, by-product rule, lockedSince (BR-13, BR-15) |
+| PUT | /api/v1/master-data/volume-settings | USERS_SETTINGS.APPROVE | Save; 409 VOLUME_SETTINGS_LOCKED when method, bark basis or diameter unit change after the first log |
+
+Every change is audited with old and new values (FR-57.4).
+
+## For other modules
+
+- `SpeciesService.byId(id)`, `find(codeOrName)` (case and spaces ignored, BR-02), `activeRefs()` return `SpeciesRef`
+  (id, code, name, protectedSpecies, specialPermit, active).
+- `VolumeSettingService.current()` returns the method (`VolumeCalculator.Formula`), bark basis, diameter unit, rounding scale
+  and by-product rule. Calculate volumes with `VolumeCalculator` and this method; check bases with `BarkBasisRule`.
 
 ## Tables owned by this FR
 
@@ -47,17 +54,10 @@ Need a new column? Add a **new** migration (docs/06-database-guide.md), then add
 
 Call the rule class from your service. Never copy its logic.
 
-## Your TODO list
+## Status
 
-- [ ] `service/SpeciesService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/SpeciesService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/VolumeSettingService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/VolumeSettingService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/VolumeSettingService.java` → `submit`: Send the settings for approval.
-- [ ] `service/VolumeSettingService.java` → `approve`: call BR-07, BR-13 before the status changes. Approve new volume settings. BR-07: approver must not be the maker. BR-13: retire the previous APPROVED row in the same transaction.
-- [ ] Tests: add `src/test/java/lk/timbertrack/admin/fr57_master_data/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-57)` and `NotImplementedYetException`.
+Done, with tests in `src/test/java/lk/timbertrack/admin/fr57_master_data/`. Migration `V2026_12_15_1200__fr57_species_and_volume_fields.sql`.
+Open (PDD 3.4, R6): the client's real species list and protected species; an approved "unlock" for the BR-13 lock.
 
 ## Folder layout
 
