@@ -149,23 +149,22 @@ class ApplicationIntegrationTest {
                 .content("{\"licenceNumber\":\"LIC-" + suffix + "\",\"licenceType\":\"TIMBER_DEALER\",\"issuingAuthority\":\"Forest Department\","
                         + "\"issueDate\":\"2026-01-01\",\"expiryDate\":\"2030-12-31\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("active")).andReturn());
+        Long site = jdbc.queryForObject("INSERT INTO site.sites (site_code, name) VALUES (?, ?) RETURNING id", Long.class, "WF-" + suffix, "Site " + suffix);
+        jdbc.update("INSERT INTO site.lots (site_id, lot_no) VALUES (?, 'Lot 1')", site);
+        jdbc.update("INSERT INTO admin.species (code, common_name) VALUES (?, ?)", "WF" + suffix.toUpperCase(), "Teak " + suffix);
+        String today = lk.timbertrack.core.time.CompanyClock.today().toString();
         JsonNode permit = read(mvc.perform(post("/api/v1/licence-permit/felling-permits").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"permitNo\":\"FP-" + suffix + "\",\"licenceId\":" + licence.get("id").asLong() + ",\"totalQuotaM3\":120.5}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("DRAFT")).andReturn());
+                .content("{\"permitNo\":\"FP-" + suffix + "\",\"licenceNo\":\"LIC-" + suffix + "\",\"issuedBy\":\"Forest Department\","
+                        + "\"validFrom\":\"" + today + "\",\"validUntil\":\"2030-06-30\",\"site\":\"Site " + suffix + "\",\"lots\":[\"Lot 1\"],"
+                        + "\"species\":[\"Teak " + suffix + "\"],\"quotaType\":\"VOLUME\",\"quotaM3\":120.5,\"draft\":false}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING")).andReturn());
         String base = "/api/v1/licence-permit/felling-permits/" + permit.get("id").asLong();
 
-        mvc.perform(post(base + "/approve").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_STATUS"));
-        mvc.perform(post(base + "/submit").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
-        mvc.perform(post(base + "/approve").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":1}"))
+        mvc.perform(post(base + "/approve").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SELF_APPROVAL_NOT_ALLOWED"));
-        mvc.perform(post(base + "/approve").with(user(checker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":1}"))
+        mvc.perform(post(base + "/approve").with(user(checker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE")).andExpect(jsonPath("$.approvedBy").value(checker.getId()));
-
-        mvc.perform(post(base + "/lots").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"areaHa\":12.5}"))
-                .andExpect(status().isCreated());
-        mvc.perform(get(base + "/lots").with(user(maker))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get(base).with(user(maker))).andExpect(status().isOk()).andExpect(jsonPath("$.lots.length()").value(1));
     }
 
     @Test
