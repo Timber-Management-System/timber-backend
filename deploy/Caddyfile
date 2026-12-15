@@ -7,8 +7,9 @@
         Referrer-Policy "no-referrer"
         -Server
     }
-    # Only the API and the health check are public. Actuator details stay inside the server.
-    @blocked path /actuator/* /v3/api-docs* /swagger-ui*
+    # Only the API and the health check are public. Actuator details and the internal backup endpoints
+    # (FR-58, called by the backup container on the Docker network) stay inside the server.
+    @blocked path /actuator/* /v3/api-docs* /swagger-ui* /api/v1/internal/*
     handle @blocked {
         @health path /actuator/health
         handle @health {

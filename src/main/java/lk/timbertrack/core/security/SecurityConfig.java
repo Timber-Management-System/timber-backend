@@ -41,7 +41,9 @@ public class SecurityConfig {
                 .secure(props.security().cookieSecure())
                 .sameSite(props.security().cookieSameSite()));
         http
-                .csrf(csrf -> csrf.csrfTokenRepository(csrfRepository).csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler()))
+                .csrf(csrf -> csrf.csrfTokenRepository(csrfRepository).csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
+                        // FR-58: the backup container has no browser session; it sends a shared token instead.
+                        .ignoringRequestMatchers("/api/v1/internal/backups/**"))
                 .cors(Customizer.withDefaults())
                 .securityContext(sc -> sc.securityContextRepository(securityContextRepository()))
                 .sessionManagement(sm -> sm.sessionFixation(f -> f.changeSessionId()))
@@ -50,6 +52,7 @@ public class SecurityConfig {
                         // mfa/verify finishes a half-done sign-in, so the user is not signed in yet (FR-01.4).
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/mfa/verify",
                                 "/api/v1/auth/password/forgot", "/api/v1/auth/password/reset").permitAll()
+                        .requestMatchers("/api/v1/internal/backups/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/api/**").authenticated()

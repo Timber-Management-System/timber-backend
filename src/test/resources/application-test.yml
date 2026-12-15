@@ -2,6 +2,9 @@
 timbertrack:
   jobs:
     enabled: false
+  backup:
+    dir: target/test-backups
+    token: test-backup-token
 logging:
   level:
     root: WARN
