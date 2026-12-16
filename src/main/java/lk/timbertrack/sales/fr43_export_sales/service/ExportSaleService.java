@@ -1,10 +1,15 @@
 package lk.timbertrack.sales.fr43_export_sales.service;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.reference.ReferenceGenerator;
+import lk.timbertrack.core.time.CompanyClock;
 import lk.timbertrack.core.web.ActionRequest;
 import lk.timbertrack.sales.fr43_export_sales.api.dto.ExportDocumentRequest;
 import lk.timbertrack.sales.fr43_export_sales.api.dto.ExportDocumentResponse;
@@ -25,14 +30,26 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ExportSaleService extends CrudService<ExportSale, ExportSaleRequest, ExportSaleResponse> {
 
-    private static final Set<String> FILTERS = Set.of("reference", "orderId", "customerId", "destination", "incoterm", "currency", "containerNo", "etd", "status", "docStatus");
-    private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "reference", "orderId", "customerId", "destination", "incoterm", "currency", "totalValue", "containerNo", "etd", "status", "docStatus");
+    private static final Set<String> FILTERS = Set.of(
+        "reference", "orderId", "customerId", "destination", "incoterm",
+        "currency", "containerNo", "etd", "status", "docStatus");
+    private static final Set<String> SORTS = Set.of(
+        "id", "createdAt", "updatedAt", "reference", "orderId", "customerId",
+        "destination", "incoterm", "currency", "totalValue", "containerNo",
+        "etd", "status", "docStatus");
     private static final Set<String> SEARCH = Set.of("reference", "destination", "containerNo");
+    private static final Set<String> EDITABLE_STATUSES = Set.of("DRAFT", "PENDING_DOCS", "REVISION_REQUIRED");
+    private static final Set<String> ALLOWED_CURRENCIES = Set.of("USD", "EUR", "GBP", "AUD", "LKR");
+    private static final Set<String> ALLOWED_DOC_STATUSES = Set.of("MISSING", "PENDING", "APPROVED");
 
     private final ReferenceGenerator references;
     private final ExportDocumentRepository exportDocumentRepository;
 
-    public ExportSaleService(ExportSaleRepository repository, AuditService audit, ReferenceGenerator references, ExportDocumentRepository exportDocumentRepository) {
+    public ExportSaleService(
+        ExportSaleRepository repository,
+        AuditService audit,
+        ReferenceGenerator references,
+        ExportDocumentRepository exportDocumentRepository) {
         super(repository, audit);
         this.references = references;
         this.exportDocumentRepository = exportDocumentRepository;
@@ -80,15 +97,55 @@ public class ExportSaleService extends CrudService<ExportSale, ExportSaleRequest
 
     @Override
     protected void beforeCreate(ExportSale e, ExportSaleRequest r) {
-        // TODO(FR-43): add business checks for a new row here (see README.md in this folder).
         if (e.getReference() == null) {
             e.setReference(references.next("EXP"));
         }
+        if (e.getDocStatus() == null) {
+            e.setDocStatus("MISSING");
+        }
+        validateFields(e, r);
     }
 
     @Override
     protected void beforeUpdate(ExportSale e, ExportSaleRequest r) {
-        // TODO(FR-43): block changes that the current status does not allow (for example after approval).
+        if (!EDITABLE_STATUSES.contains(e.getStatus())) {
+            throw new ApiException(
+                PlatformErrorCode.INVALID_STATUS,
+                "Export sale cannot be updated when status is " + e.getStatus()
+                    + ". Allowed in: DRAFT, PENDING_DOCS, REVISION_REQUIRED.");
+        }
+        validateFields(e, r);
+    }
+
+    private void validateFields(ExportSale e, ExportSaleRequest r) {
+        if (e.getCurrency() != null) {
+            String normalized = e.getCurrency().trim().toUpperCase(Locale.ROOT);
+            if (!ALLOWED_CURRENCIES.contains(normalized)) {
+                throw new ApiException(
+                    PlatformErrorCode.VALIDATION_FAILED,
+                    "Unsupported currency: " + e.getCurrency() + ". Allowed: USD, EUR, GBP, AUD, LKR.");
+            }
+            e.setCurrency(normalized);
+        }
+        if (e.getDocStatus() != null) {
+            String normalized = e.getDocStatus().trim().toUpperCase(Locale.ROOT);
+            if (!ALLOWED_DOC_STATUSES.contains(normalized)) {
+                throw new ApiException(
+                    PlatformErrorCode.VALIDATION_FAILED,
+                    "Unsupported docStatus: " + e.getDocStatus() + ". Allowed: MISSING, PENDING, APPROVED.");
+            }
+            e.setDocStatus(normalized);
+        }
+        if (e.getTotalValue() != null && e.getTotalValue().compareTo(BigDecimal.ONE) < 0) {
+            throw new ApiException(
+                PlatformErrorCode.VALIDATION_FAILED,
+                "totalValue must be at least 1 when provided.");
+        }
+        if (r.etd() != null && r.etd().isBefore(CompanyClock.today())) {
+            throw new ApiException(
+                PlatformErrorCode.VALIDATION_FAILED,
+                "etd cannot be earlier than today (" + CompanyClock.today() + ").");
+        }
     }
 
     /**
@@ -98,7 +155,8 @@ public class ExportSaleService extends CrudService<ExportSale, ExportSaleRequest
     @Transactional
     public ExportSaleResponse submitDocs(Long id, ActionRequest body) {
         // TODO(FR-43): add any extra checks this step needs.
-        return transition(id, body, "submit-docs", Set.of("DRAFT", "REVISION_REQUIRED"), "PENDING_DOCS", false, e -> { });
+        return transition(id, body, "submit-docs", Set.of("DRAFT", "REVISION_REQUIRED"), "PENDING_DOCS", false, e -> {
+        });
     }
 
     /**
@@ -108,7 +166,8 @@ public class ExportSaleService extends CrudService<ExportSale, ExportSaleRequest
     @Transactional
     public ExportSaleResponse docsReady(Long id, ActionRequest body) {
         // TODO(FR-43): call BR-12 here before the status changes, then add any extra checks this step needs.
-        return transition(id, body, "docs-ready", Set.of("PENDING_DOCS"), "DOCS_READY", false, e -> { });
+        return transition(id, body, "docs-ready", Set.of("PENDING_DOCS"), "DOCS_READY", false, e -> {
+        });
     }
 
     /**
@@ -119,7 +178,8 @@ public class ExportSaleService extends CrudService<ExportSale, ExportSaleRequest
     public ExportSaleResponse requestRevision(Long id, ActionRequest body) {
         requireReason(body);
         // TODO(FR-43): add any extra checks this step needs.
-        return transition(id, body, "request-revision", Set.of("PENDING_DOCS"), "REVISION_REQUIRED", false, e -> { });
+        return transition(id, body, "request-revision", Set.of("PENDING_DOCS"), "REVISION_REQUIRED", false, e -> {
+        });
     }
 
     /**
@@ -129,7 +189,8 @@ public class ExportSaleService extends CrudService<ExportSale, ExportSaleRequest
     @Transactional
     public ExportSaleResponse dispatch(Long id, ActionRequest body) {
         // TODO(FR-43): call BR-12 here before the status changes, then add any extra checks this step needs.
-        return transition(id, body, "dispatch", Set.of("DOCS_READY"), "DISPATCHED", false, e -> { });
+        return transition(id, body, "dispatch", Set.of("DOCS_READY"), "DISPATCHED", false, e -> {
+        });
     }
 
     /**
@@ -140,17 +201,20 @@ public class ExportSaleService extends CrudService<ExportSale, ExportSaleRequest
     public ExportSaleResponse cancel(Long id, ActionRequest body) {
         requireReason(body);
         // TODO(FR-43): add any extra checks this step needs.
-        return transition(id, body, "cancel", Set.of("DRAFT", "PENDING_DOCS", "REVISION_REQUIRED"), "CANCELLED", false, e -> { });
+        return transition(id, body, "cancel", Set.of("DRAFT", "PENDING_DOCS", "REVISION_REQUIRED"), "CANCELLED", false, e -> {
+        });
     }
 
     /** sales.export_documents rows under one export_sales row. */
     @Transactional(readOnly = true)
     public List<ExportDocumentResponse> listDocuments(Long id) {
         load(id);
-        return exportDocumentRepository.findByExportSaleIdOrderByIdAsc(id).stream().map(ExportDocumentMapper::toResponse).toList();
+        return exportDocumentRepository.findByExportSaleIdOrderByIdAsc(id).stream()
+            .map(ExportDocumentMapper::toResponse)
+            .toList();
     }
 
-    /** Adds one sales.export_documents row under a export_sales row. */
+    /** Adds one sales.export_documents row under an export_sales row. */
     @Transactional
     public ExportDocumentResponse addExportDocument(Long id, ExportDocumentRequest request) {
         load(id);
