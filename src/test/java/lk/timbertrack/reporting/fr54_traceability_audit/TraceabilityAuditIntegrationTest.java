@@ -150,6 +150,8 @@ class TraceabilityAuditIntegrationTest extends ApiTestBase {
         assertThat(csv).contains("LOG-B" + tag + ",Teak " + tag + " · 3 m³,Tree has no permit");
         byte[] pdf = call(get(URL + "?format=pdf")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+        byte[] xlsx = call(get(URL + "?format=xlsx")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(new String(xlsx, 0, 2, StandardCharsets.US_ASCII)).isEqualTo("PK");
     }
 
     @Test

@@ -13,7 +13,7 @@
 
 | Method | Path | Permission | What it does |
 | --- | --- | --- | --- |
-| GET | /api/v1/reports/traceability | REPORTS.READ | Trace graph and permit-to-sale reconciliation. `format=json` (default), `csv` or `pdf`. |
+| GET | /api/v1/reports/traceability | REPORTS.READ | Trace graph and permit-to-sale reconciliation. `format=json` (default), `csv`, `pdf` or `xlsx`. |
 | GET | /api/v1/reports/traceability/shared-links | REPORTS.READ + sharer | Shares of the record, newest first. |
 | POST | /api/v1/reports/traceability/shared-links | REPORTS.READ + sharer | Share read-only with a regulator or external auditor (S-19.9). 201. |
 | POST | /api/v1/reports/traceability/shared-links/{id}/revoke | REPORTS.READ + sharer | Revoke a share now. |
@@ -51,7 +51,8 @@ The status is checked in this order:
 - IN_TRANSIT: some logs are not received yet.
 - RECONCILED: none of the above.
 
-CSV and PDF (`traceability-audit-<date>`) carry the reconciliation, and the logs that do not lead back to a tree and a permit (BR-03).
+CSV, PDF and XLSX (`traceability-audit-<date>`) carry the reconciliation, and the logs that do not lead back to a tree and a
+permit (BR-03). `service/TraceabilityRenderer.java` lets FR-55 schedule it as `traceability-audit` (a snapshot).
 
 ### Shares (table `reporting.trace_shares`, migration `V2026_12_17_1100`)
 
@@ -65,5 +66,5 @@ CSV and PDF (`traceability-audit-<date>`) carry the reconciliation, and the logs
 ## Tests
 
 `src/test/java/lk/timbertrack/reporting/fr54_traceability_audit/TraceabilityAuditIntegrationTest.java`:
-- a permit-to-customer chain, with a log in transit and a log that breaks BR-03: the graph, the reconciliation (IN_TRANSIT, then OVER_QUOTA), CSV and PDF;
+- a permit-to-customer chain, with a log in transit and a log that breaks BR-03: the graph, the reconciliation (IN_TRANSIT, then OVER_QUOTA), CSV, PDF and XLSX;
 - sharing, each validation error, revoking twice, an unknown share, the audit rows, and the Auditor and Sales roles refused.
