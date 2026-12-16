@@ -9,8 +9,10 @@ public enum CreditErrorCode implements ErrorCode {
     /** BR-07: the person who asked for an override does not decide it. */
     SELF_APPROVAL(403),
     NOT_PENDING(409),
-    /** The order fits in the customer's credit, or the hold is already set or released. */
+    /** The order fits in the customer's credit limit. */
     NOT_NEEDED(409),
+    /** The hold is already set (or released), or the limit is already that amount. */
+    NO_CHANGE(409),
     /** A customer on hold gets no override: release the hold first. */
     CUSTOMER_ON_HOLD(409),
     /** The order already has an open or approved override request. */

@@ -221,7 +221,7 @@ public class CreditControlService {
         CustomerRef customer = lockCustomer(customerCode);
         boolean hold = Boolean.TRUE.equals(in.onHold());
         if (customer.onHold() == hold) {
-            throw new ApiException(CreditErrorCode.NOT_NEEDED, customer.name() + (hold ? " is already on hold" : " is not on hold"));
+            throw new ApiException(CreditErrorCode.NO_CHANGE, customer.name() + (hold ? " is already on hold" : " is not on hold"));
         }
         Long user = CurrentUser.idOrNull();
         jdbc.update("""
@@ -248,7 +248,7 @@ public class CreditControlService {
         BigDecimal from = customer.creditLimit() == null ? BigDecimal.ZERO : customer.creditLimit();
         BigDecimal to = limit.setScale(2, RoundingMode.HALF_UP);
         if (from.compareTo(to) == 0) {
-            throw new ApiException(CreditErrorCode.NOT_NEEDED, "The credit limit is already " + to.toPlainString() + " LKR",
+            throw new ApiException(CreditErrorCode.NO_CHANGE, "The credit limit is already " + to.toPlainString() + " LKR",
                     Map.of("field", "creditLimit"));
         }
         jdbc.update("""

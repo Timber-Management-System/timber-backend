@@ -35,7 +35,7 @@ with an **override** that a second person approved (BR-07). Every hold, limit ch
   (`NOT_NEEDED`), and never for a customer on hold (`CUSTOMER_ON_HOLD`: release the hold first).
 - BR-07: whoever asked does not decide (`SELF_APPROVAL`, also a database check). A rejection needs a note of 10+ characters.
 - Reasons (hold, release, limit, override) are 10+ characters (`REASON_REQUIRED`). Setting a hold that is already set,
-  or the limit it already has, is `NOT_NEEDED`. Limits are 0 to 1 000 000 000 000 LKR in cents (`INVALID_LIMIT`).
+  or the limit it already has, is `NO_CHANGE`. Limits are 0 to 1 000 000 000 000 LKR in cents (`INVALID_LIMIT`).
 - Reminders need the customer's e-mail (`NO_EMAIL`); the mail is sent after the commit (`CreditReminderMailer`) and a
   mail error never undoes the logged reminder.
 - Credit events: HOLD, RELEASE, LIMIT (with `from` / `to`), REMINDER. Also in the audit log.

@@ -83,7 +83,7 @@ class CreditControlIntegrationTest extends ApiTestBase {
         call(postJson(BASE + "/customers/{c}/hold", Map.of("onHold", true, "reason", "Two invoices over 60 days"), customer))
                 .andExpect(status().isOk());
         call(postJson(BASE + "/customers/{c}/hold", Map.of("onHold", true, "reason", "Two invoices over 60 days"), customer))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_NEEDED"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NO_CHANGE"));
         assertThatThrownBy(() -> credit.requireCredit(smallOrder)).isInstanceOf(BusinessRuleViolation.class);
         call(postJson(BASE + "/overrides", Map.of("customerCode", customer, "orderRef", "SO-B-" + tag,
                 "reason", "Large project order this month"))).andExpect(status().isConflict())
