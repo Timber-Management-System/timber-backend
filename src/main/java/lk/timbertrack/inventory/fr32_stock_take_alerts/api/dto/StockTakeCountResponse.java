@@ -12,6 +12,8 @@ public record StockTakeCountResponse(
         BigDecimal physicalM3,
         BigDecimal varianceM3,
         BigDecimal variancePct,
+        BigDecimal minThresholdM3,
+        String decisionReason,
         String status,
         Long countedBy,
         Instant countedAt,
@@ -22,3 +24,4 @@ public record StockTakeCountResponse(
         Instant updatedAt,
         Long updatedBy) {
 }
+
