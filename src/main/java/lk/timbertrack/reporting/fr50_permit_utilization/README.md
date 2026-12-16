@@ -9,49 +9,53 @@
 | Owner (week plan) | D04 |
 | Permission area | `REPORTS` |
 
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
-
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/reports/permit-utilization | REPORTS.READ | Quota allowed vs used per permit, the outlook to expiry and the documents that expire. `format=json` (default), `csv` or `pdf`. |
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/reports/permit-utilization | REPORTS.READ | 501 TODO | Quota allowed vs. used per permit and species. format=json\|csv\|pdf. |
+### JSON (the frontend's PermitReportData)
+
+| Field | What it is |
+| --- | --- |
+| `asOf` | Today in the company time zone. |
+| `permits` | Every approved felling permit (ACTIVE, SUSPENDED, EXPIRED), the same records as FR-06 `GET /licence-permit/quota/permits`. |
+| `entries` | Every felling entry, APPROVED and BLOCKED, the same as FR-06 `GET /licence-permit/quota/felling-entries`. |
+| `documents` | Licences and permits the expiry alerts watch, the same as FR-07 `GET /licence-permit/expiry/documents`. |
+| `rows` | The server's forecast per permit, the figures the CSV and PDF carry (below). |
+
+The report calls the FR-06 and FR-07 services, never their tables or repositories, so it always agrees with those screens.
+
+### The forecast (`service/PermitOutlook.java`, the same as the frontend's `utils/utilization.ts`)
+
+- Rate: m³ used since the permit became valid ÷ days since then (at least 1), to 3 decimals.
+- Projected: used + rate × days left, never more than allocated. Projected unused: allocated − projected.
+- Outlook, checked in this order:
+  - CLOSED: the permit is not ACTIVE or is past its last day. Projected unused is then what is left.
+  - USED_UP: nothing left.
+  - RUNS_OUT_FIRST: at this rate the quota runs out before the last day. `runsOutOn` is today + ⌈left ÷ rate⌉, and `daysEarly` is the days between that and the last day.
+  - UNDERUSED: more than 20% of the quota would be left unused.
+  - ON_TRACK: none of the above.
+- Rows are sorted RUNS_OUT_FIRST, USED_UP, UNDERUSED, ON_TRACK, CLOSED, then by used % (highest first).
+- `blockedAttempts` counts the BLOCKED entries (FR-06.4); `lastFelling` is the latest approved felling date.
+
+### CSV and PDF
+
+Two tables: permit utilisation, and the ACTIVE licences and permits that expire within 90 days.
+- CSV is UTF-8 with a BOM, with cells that start with = + - @ escaped (SEC-16).
+- PDF is A4 landscape, with the company name and the time generated (Asia/Colombo).
+- The file is named `permit-utilisation-<date>.csv|pdf`.
+- `format=xml` or any other value returns 400 `VALIDATION_FAILED`.
+
+The format switch, the CSV writer and the PDF layout are shared by the reports in `reporting/common/service/ReportExport.java`.
 
 ## Tables owned by this FR
 
-None. This FR reads tables owned by other FRs through their services or with read-only SQL (JdbcTemplate) in its own service.
+None. It is read-only.
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__reporting_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+## Tests
 
-## Business rules
-
-No business rule is owned by this FR.
-
-Call the rule class from your service. Never copy its logic.
-
-## Your TODO list
-
-- [ ] `service/PermitUtilizationService.java` → `report` (now 501): Quota allowed vs. used per permit and species. format=json|csv|pdf. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/reporting/fr50_permit_utilization/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-50)` and `NotImplementedYetException`.
-
-## Folder layout
-
-```
-fr50_permit_utilization/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/reports/fr-50-permit-utilization` works against your endpoints.
+`src/test/java/lk/timbertrack/reporting/fr50_permit_utilization/PermitUtilizationIntegrationTest.java`:
+- a permit that runs out first and one that is underused, with their figures, the blocked attempt and the expiring licence, in JSON, CSV and PDF;
+- an unknown format, and a user without REPORTS.
