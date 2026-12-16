@@ -11,7 +11,7 @@ import lk.timbertrack.core.web.OnUpdate;
  * Server-filled fields (status, approvals, totals, session_no, audit columns) are not accepted here.
  */
 public record StockTakeRequest(
-        Long locationId,
-        LocalDate countDate,
+        @NotNull(groups = OnCreate.class) Long locationId,
+        @NotNull(groups = OnCreate.class) LocalDate countDate,
         @NotNull(groups = OnUpdate.class) Long version) {
 }
