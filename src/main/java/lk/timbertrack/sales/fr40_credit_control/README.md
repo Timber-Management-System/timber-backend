@@ -6,72 +6,56 @@
 | Java package | `lk.timbertrack.sales.fr40_credit_control` |
 | Frontend folder | `src/modules/sales/fr-40-credit-control` in timber-frontend |
 | Branch | `feature/fr-40-credit-control` |
-| Owner (week plan) | D19 |
-| Permission area | `INVOICES_PAYMENTS` |
+| Owner (week plan) | D20 |
+| Permission areas | `INVOICES_PAYMENTS`, `CUSTOMERS_SALES` |
 
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
+BR-08: a customer's **exposure** (unpaid issued invoices + orders not invoiced yet) stays within their credit limit
+(0 = cash only), and a customer **on hold** gets no new orders or dispatches. An order over the limit goes through only
+with an **override** that a second person approved (BR-07). Every hold, limit change and reminder is logged (BR-09).
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+"Either" = the permission on `INVOICES_PAYMENTS` or on `CUSTOMERS_SALES` (as on the frontend's `useCreditAccess`).
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/sales/credit-control/events | INVOICES_PAYMENTS.READ | Works | List sales.credit_events (paging, filters, sort, q) |
-| GET | /api/v1/sales/credit-control/events/{id} | INVOICES_PAYMENTS.READ | Works | Get one row |
-| GET | /api/v1/sales/credit-control/overrides | INVOICES_PAYMENTS.READ | Works | List sales.credit_overrides (paging, filters, sort, q) |
-| GET | /api/v1/sales/credit-control/overrides/{id} | INVOICES_PAYMENTS.READ | Works | Get one row |
-| POST | /api/v1/sales/credit-control/overrides | INVOICES_PAYMENTS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/sales/credit-control/overrides/{id} | INVOICES_PAYMENTS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/sales/credit-control/overrides/{id}/approve | INVOICES_PAYMENTS.APPROVE | Works + TODO checks | PENDING → APPROVED. Allow one order over the credit limit. BR-07 maker-checker. |
-| POST | /api/v1/sales/credit-control/overrides/{id}/reject | INVOICES_PAYMENTS.APPROVE | Works + TODO checks | PENDING → REJECTED. Reject the override. |
-| GET | /api/v1/sales/credit-control | INVOICES_PAYMENTS.READ | 501 TODO | Per customer: limit, outstanding, overdue buckets, on hold. |
-| POST | /api/v1/sales/credit-control/{customerId}/hold | INVOICES_PAYMENTS.APPROVE | 501 TODO | Put a customer on hold (customers.on_hold, hold_reason) and add a credit_events row. |
-| POST | /api/v1/sales/credit-control/{customerId}/release | INVOICES_PAYMENTS.APPROVE | 501 TODO | Release the hold and add a credit_events row. |
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/sales/credit-control | either READ | `{ ledger, events }`: the FR-39 customer ledger and the credit activity log (newest 500) |
+| POST | /api/v1/sales/credit-control/overrides | either CREATE | Ask to let one order through (`customerCode`, `orderRef`, `reason`) |
+| POST | /api/v1/sales/credit-control/overrides/{id}/decision | either APPROVE | `decision` APPROVED or REJECTED, `note` (needed to reject) |
+| POST | /api/v1/sales/credit-control/customers/{code}/hold | INVOICES_PAYMENTS.UPDATE | `onHold` true / false with a `reason` |
+| PUT | /api/v1/sales/credit-control/customers/{code}/limit | INVOICES_PAYMENTS.APPROVE | New `creditLimit` with a `reason`; old and new are logged |
+| POST | /api/v1/sales/credit-control/customers/{code}/reminders | either UPDATE | E-mails a payment reminder with the open invoices (`note` optional) |
 
-## Tables owned by this FR
+## Rules
 
-| Table | Entity | File |
-| --- | --- | --- |
-| `sales.credit_events` | `CreditEvent` | `domain/CreditEvent.java` |
-| `sales.credit_overrides` | `CreditOverride` | `domain/CreditOverride.java` |
+- Exposure = issued invoices less cleared payments and approved credit notes, plus orders past DRAFT, not cancelled and
+  without a live invoice: the same sums as the frontend's `customerPosition`.
+- An override is only for an order that is not invoiced, delivered or cancelled (`ORDER_NOT_ELIGIBLE`), once per order
+  (`ALREADY_REQUESTED`, backed by a unique index), only when the order really takes the customer over the limit
+  (`NOT_NEEDED`), and never for a customer on hold (`CUSTOMER_ON_HOLD`: release the hold first).
+- BR-07: whoever asked does not decide (`SELF_APPROVAL`, also a database check). A rejection needs a note of 10+ characters.
+- Reasons (hold, release, limit, override) are 10+ characters (`REASON_REQUIRED`). Setting a hold that is already set,
+  or the limit it already has, is `NOT_NEEDED`. Limits are 0 to 1 000 000 000 000 LKR in cents (`INVALID_LIMIT`).
+- Reminders need the customer's e-mail (`NO_EMAIL`); the mail is sent after the commit (`CreditReminderMailer`) and a
+  mail error never undoes the logged reminder.
+- Credit events: HOLD, RELEASE, LIMIT (with `from` / `to`), REMINDER. Also in the audit log.
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__sales_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+## For other FRs
 
-## Business rules
+- **FR-36 orders and FR-38 dispatch**: call `CreditControlService.requireCredit(orderId)` before confirming an order or
+  dispatching it. It throws BR-08 (`CREDIT_HOLD`, 422) when the customer is on hold, or when the order takes them over the
+  limit and has no approved override. A hold blocks even an approved override.
+- `CreditControlService.position(customerId)` gives the limit, hold, outstanding and uninvoiced amounts.
 
-- **BR-07** the person who created a record cannot approve it: `businessrules/br07_maker_checker/MakerCheckerRule.java`
-- **BR-08** orders over the credit limit, or for a customer on hold, need an approved override: `businessrules/br08_credit_limit/CreditLimitRule.java`
+## Tables
 
-Call the rule class from your service. Never copy its logic.
+| Table | Notes |
+| --- | --- |
+| `sales.credit_overrides` | `decision_note`, `decided_at` added; four-eyes and reason checks; one open request per order |
+| `sales.credit_events` | `at` required; event HOLD / RELEASE / LIMIT / REMINDER |
+| `sales.customers` | (FR-35) `on_hold`, `hold_reason`, `credit_limit` are changed here |
 
-## Your TODO list
+## Tests
 
-- [ ] `service/CreditOverrideService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/CreditOverrideService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/CreditOverrideService.java` → `approve`: call BR-07, BR-08 before the status changes. Allow one order over the credit limit. BR-07 maker-checker.
-- [ ] `service/CreditOverrideService.java` → `reject`: Reject the override.
-- [ ] `service/CreditControlExtrasService.java` → `overview` (now 501): Per customer: limit, outstanding, overdue buckets, on hold. Replace `JsonNode` with a DTO record.
-- [ ] `service/CreditControlExtrasService.java` → `hold` (now 501): Put a customer on hold (customers.on_hold, hold_reason) and add a credit_events row. Replace `JsonNode` with a DTO record.
-- [ ] `service/CreditControlExtrasService.java` → `release` (now 501): Release the hold and add a credit_events row. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/sales/fr40_credit_control/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-40)` and `NotImplementedYetException`.
-
-## Folder layout
-
-```
-fr40_credit_control/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/sales/fr-40-credit-control` works against your endpoints.
+`src/test/java/lk/timbertrack/sales/fr40_credit_control/CreditControlIntegrationTest.java`: override request and
+four-eyes decision, BR-08 with and without the override and with a hold, limit changes, reminders, permissions.

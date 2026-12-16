@@ -36,11 +36,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SalesLedgerService {
 
-    /** Days to pay when a customer has no payment terms set. */
+    /** Days to pay when a customer has no payment terms set. A customer without a credit limit is "cash only" (0). */
     public static final int DEFAULT_TERMS_DAYS = 30;
 
     private static final String CUSTOMERS = """
-            SELECT c.customer_code, COALESCE(c.name, c.customer_code) AS name, c.type, c.credit_limit,
+            SELECT c.customer_code, COALESCE(c.name, c.customer_code) AS name, c.type, COALESCE(c.credit_limit, 0) AS credit_limit,
                    COALESCE(c.payment_terms_days, %d) AS terms, c.on_hold, c.hold_reason, c.contact_name, c.email, c.phone,
                    COALESCE(c.portal_access, 'NONE') AS portal_access
               FROM sales.customers c
@@ -136,7 +136,7 @@ public class SalesLedgerService {
 
     private static final String OVERRIDES = """
             SELECT co.id, c.customer_code, o.order_no, co.amount_lkr, co.reason, co.status, ru.full_name AS requested_by,
-                   co.created_at, au.full_name AS decided_by
+                   co.created_at, au.full_name AS decided_by, co.decision_note
               FROM sales.credit_overrides co
               JOIN sales.customers c ON c.id = co.customer_id
               LEFT JOIN sales.sales_orders o ON o.id = co.order_id
@@ -271,7 +271,7 @@ public class SalesLedgerService {
     private CreditOverride override(ResultSet rs, int n) throws SQLException {
         return new CreditOverride(String.valueOf(rs.getLong("id")), rs.getString("customer_code"), rs.getString("order_no"),
                 rs.getBigDecimal("amount_lkr"), rs.getString("reason"), rs.getString("status"), rs.getString("requested_by"),
-                instant(rs, "created_at"), rs.getString("decided_by"), null);
+                instant(rs, "created_at"), rs.getString("decided_by"), rs.getString("decision_note"));
     }
 
     static LocalDate date(ResultSet rs, String column) throws SQLException {
