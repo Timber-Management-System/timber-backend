@@ -13,7 +13,7 @@
 
 | Method | Path | Permission | What it does |
 | --- | --- | --- | --- |
-| GET | /api/v1/reports/permit-utilization | REPORTS.READ | Quota allowed vs used per permit, the outlook to expiry and the documents that expire. `format=json` (default), `csv` or `pdf`. |
+| GET | /api/v1/reports/permit-utilization | REPORTS.READ | Quota allowed vs used per permit, the outlook to expiry and the documents that expire. `format=json` (default), `csv`, `pdf` or `xlsx`. |
 
 ### JSON (the frontend's PermitReportData)
 
@@ -40,15 +40,17 @@ The report calls the FR-06 and FR-07 services, never their tables or repositorie
 - Rows are sorted RUNS_OUT_FIRST, USED_UP, UNDERUSED, ON_TRACK, CLOSED, then by used % (highest first).
 - `blockedAttempts` counts the BLOCKED entries (FR-06.4); `lastFelling` is the latest approved felling date.
 
-### CSV and PDF
+### CSV, PDF and XLSX
 
 Two tables: permit utilisation, and the ACTIVE licences and permits that expire within 90 days.
 - CSV is UTF-8 with a BOM, with cells that start with = + - @ escaped (SEC-16).
 - PDF is A4 landscape, with the company name and the time generated (Asia/Colombo).
-- The file is named `permit-utilisation-<date>.csv|pdf`.
+- XLSX has one sheet per table, with numbers as numbers.
+- The file is named `permit-utilisation-<date>.csv|pdf|xlsx`.
 - `format=xml` or any other value returns 400 `VALIDATION_FAILED`.
 
-The format switch, the CSV writer and the PDF layout are shared by the reports in `reporting/common/service/ReportExport.java`.
+The format switch and the CSV, PDF and XLSX writers are shared by the reports in `reporting/common/service/ReportExport.java`.
+`service/PermitUtilizationRenderer.java` lets FR-55 schedule this report as `permit-utilization` (a snapshot).
 
 ## Tables owned by this FR
 
@@ -57,5 +59,5 @@ None. It is read-only.
 ## Tests
 
 `src/test/java/lk/timbertrack/reporting/fr50_permit_utilization/PermitUtilizationIntegrationTest.java`:
-- a permit that runs out first and one that is underused, with their figures, the blocked attempt and the expiring licence, in JSON, CSV and PDF;
+- a permit that runs out first and one that is underused, with their figures, the blocked attempt and the expiring licence, in JSON, CSV, PDF and XLSX;
 - an unknown format, and a user without REPORTS.

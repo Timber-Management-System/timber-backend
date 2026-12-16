@@ -102,6 +102,26 @@ class PermitUtilizationIntegrationTest extends ApiTestBase {
         byte[] pdf = call(get(URL + "?format=pdf")).andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", "application/pdf")).andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+
+        byte[] xlsx = call(get(URL + "?format=xlsx")).andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString(".xlsx")))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(new String(xlsx, 0, 2, StandardCharsets.US_ASCII)).isEqualTo("PK");
+        String sheet = sheet(xlsx, "xl/worksheets/sheet1.xml");
+        assertThat(sheet).contains("<t xml:space=\"preserve\">FP-UF" + tag + "</t>").contains("<v>60</v>");
+        assertThat(sheet(xlsx, "xl/workbook.xml")).contains("name=\"Permit utilisation\"");
+    }
+
+    private static String sheet(byte[] xlsx, String name) throws java.io.IOException {
+        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(xlsx))) {
+            for (java.util.zip.ZipEntry e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+                if (e.getName().equals(name)) {
+                    return new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        throw new AssertionError(name + " missing");
     }
 
     @Test

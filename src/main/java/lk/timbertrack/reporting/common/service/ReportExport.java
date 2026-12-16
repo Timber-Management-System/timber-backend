@@ -13,6 +13,7 @@ import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -21,6 +22,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import lk.timbertrack.admin.fr58_backup_config.service.SettingsService;
 import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.error.PlatformErrorCode;
@@ -32,18 +35,19 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 
 /**
- * The format=json|csv|pdf switch shared by the reports (FR-50 to FR-55). CSV is UTF-8 with a BOM so Excel reads
+ * The format=json|csv|pdf|xlsx switch shared by the reports (FR-50 to FR-55). CSV is UTF-8 with a BOM so Excel reads
  * Sinhala and Tamil names, with formula cells escaped (SEC-16). PDF is A4 landscape with the company name and the time
- * it was generated (Asia/Colombo).
+ * it was generated (Asia/Colombo). XLSX has one sheet per table, numbers as numbers.
  */
 @Component
 public class ReportExport {
 
-    public enum Format { JSON, CSV, PDF }
+    public enum Format { JSON, CSV, PDF, XLSX }
 
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(CompanyClock.ZONE);
     private static final Pattern NUMBER = Pattern.compile("-?\\d+(\\.\\d+)?");
     private static final MediaType CSV = new MediaType("text", "csv", StandardCharsets.UTF_8);
+    public static final MediaType XLSX = MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
     private final SettingsService settings;
 
@@ -51,7 +55,7 @@ public class ReportExport {
         this.settings = settings;
     }
 
-    /** The format query parameter: json (default), csv or pdf. Anything else is 400 VALIDATION_FAILED. */
+    /** The format query parameter: json (default), csv, pdf or xlsx. Anything else is 400 VALIDATION_FAILED. */
     public static Format format(Map<String, String> params) {
         String value = params.get("format");
         if (value == null || value.isBlank()) {
@@ -60,19 +64,36 @@ public class ReportExport {
         try {
             return Format.valueOf(value.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
-            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "format is json, csv or pdf");
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "format is json, csv, pdf or xlsx");
         }
     }
 
     /** name is the file name without the extension, for example "permit-utilisation". The date is added. */
     public ResponseEntity<byte[]> file(Format format, String name, String title, String subtitle, List<ReportTable> tables, Instant generatedAt) {
-        String fileName = name + "-" + CompanyClock.today() + (format == Format.PDF ? ".pdf" : ".csv");
-        byte[] body = format == Format.PDF ? pdf(title, subtitle, tables, generatedAt) : csv(tables);
+        String fileName = name + "-" + CompanyClock.today() + "." + format.name().toLowerCase(Locale.ROOT);
         return ResponseEntity.ok()
-                .contentType(format == Format.PDF ? MediaType.APPLICATION_PDF : CSV)
+                .contentType(mediaType(format))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(fileName).build().toString())
                 .header("X-Content-Type-Options", "nosniff")
-                .body(body);
+                .body(bytes(format, title, subtitle, tables, generatedAt));
+    }
+
+    /** The file's bytes in a format other than JSON. */
+    public byte[] bytes(Format format, String title, String subtitle, List<ReportTable> tables, Instant generatedAt) {
+        return switch (format) {
+            case PDF -> pdf(title, subtitle, tables, generatedAt);
+            case XLSX -> xlsx(tables);
+            default -> csv(tables);
+        };
+    }
+
+    public static MediaType mediaType(Format format) {
+        return switch (format) {
+            case PDF -> MediaType.APPLICATION_PDF;
+            case XLSX -> XLSX;
+            case CSV -> CSV;
+            default -> MediaType.APPLICATION_JSON;
+        };
     }
 
     /** One CSV; with more than one table each starts with its heading and a blank line separates them. */
@@ -145,6 +166,117 @@ public class ReportExport {
             pdf.close();
         }
         return out.toByteArray();
+    }
+
+    /** A minimal Office Open XML workbook: one sheet per table, a header row, text as inline strings. */
+    public static byte[] xlsx(List<ReportTable> tables) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
+            StringBuilder types = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                    + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                    + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                    + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                    + "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>");
+            StringBuilder sheets = new StringBuilder();
+            StringBuilder rels = new StringBuilder();
+            List<String> names = new java.util.ArrayList<>();
+            for (int i = 1; i <= tables.size(); i++) {
+                types.append("<Override PartName=\"/xl/worksheets/sheet").append(i)
+                        .append(".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>");
+                String name = sheetName(tables.get(i - 1).heading(), i, names);
+                sheets.append("<sheet name=\"").append(xml(name)).append("\" sheetId=\"").append(i).append("\" r:id=\"rId").append(i).append("\"/>");
+                rels.append("<Relationship Id=\"rId").append(i)
+                        .append("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet")
+                        .append(i).append(".xml\"/>");
+            }
+            entry(zip, "[Content_Types].xml", types.append("</Types>").toString());
+            entry(zip, "_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                    + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\""
+                    + " Target=\"xl/workbook.xml\"/></Relationships>");
+            entry(zip, "xl/workbook.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                    + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\""
+                    + " xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>" + sheets + "</sheets></workbook>");
+            entry(zip, "xl/_rels/workbook.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                    + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + rels + "</Relationships>");
+            for (int i = 1; i <= tables.size(); i++) {
+                ReportTable table = tables.get(i - 1);
+                StringBuilder sheet = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                        + "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
+                row(sheet, 1, table.columns());
+                for (int r = 0; r < table.rows().size(); r++) {
+                    row(sheet, r + 2, table.rows().get(r));
+                }
+                entry(zip, "xl/worksheets/sheet" + i + ".xml", sheet.append("</sheetData></worksheet>").toString());
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("Could not build the report workbook", ex);
+        }
+        return out.toByteArray();
+    }
+
+    private static void row(StringBuilder sheet, int r, List<String> cells) {
+        sheet.append("<row r=\"").append(r).append("\">");
+        for (int c = 0; c < cells.size(); c++) {
+            String value = cells.get(c) == null ? "" : cells.get(c);
+            String ref = column(c) + r;
+            if (r > 1 && NUMBER.matcher(value).matches()) {
+                sheet.append("<c r=\"").append(ref).append("\"><v>").append(value).append("</v></c>");
+            } else {
+                sheet.append("<c r=\"").append(ref).append("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">").append(xml(value))
+                        .append("</t></is></c>");
+            }
+        }
+        sheet.append("</row>");
+    }
+
+    private static String column(int index) {
+        StringBuilder name = new StringBuilder();
+        for (int n = index + 1; n > 0; n = (n - 1) / 26) {
+            name.insert(0, (char) ('A' + (n - 1) % 26));
+        }
+        return name.toString();
+    }
+
+    /** Excel sheet names: at most 31 characters, none of []:*?/\, and unique. */
+    private static String sheetName(String heading, int index, List<String> used) {
+        String name = (heading == null || heading.isBlank() ? "Sheet " + index : heading).replaceAll("[\\[\\]:*?/\\\\]", " ").trim();
+        if (name.length() > 31) {
+            name = name.substring(0, 31).trim();
+        }
+        String unique = name;
+        for (int n = 2; used.contains(unique.toLowerCase(Locale.ROOT)); n++) {
+            String suffix = " " + n;
+            unique = name.substring(0, Math.min(name.length(), 31 - suffix.length())) + suffix;
+        }
+        used.add(unique.toLowerCase(Locale.ROOT));
+        return unique;
+    }
+
+    private static void entry(ZipOutputStream zip, String name, String content) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(content.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
+    }
+
+    /** XML text: the five entities escaped and control characters XML does not allow removed. */
+    private static String xml(String value) {
+        StringBuilder out = new StringBuilder(value.length());
+        for (char ch : value.toCharArray()) {
+            switch (ch) {
+                case '&' -> out.append("&amp;");
+                case '<' -> out.append("&lt;");
+                case '>' -> out.append("&gt;");
+                case '"' -> out.append("&quot;");
+                case '\'' -> out.append("&apos;");
+                default -> {
+                    if (ch >= 0x20 || ch == '\t' || ch == '\n' || ch == '\r') {
+                        out.append(ch);
+                    }
+                }
+            }
+        }
+        return out.toString();
     }
 
     /** A number as plain text (no exponent, no trailing zeros); empty for null. */
