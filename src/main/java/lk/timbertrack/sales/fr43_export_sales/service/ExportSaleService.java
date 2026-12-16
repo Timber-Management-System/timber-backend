@@ -41,6 +41,7 @@ public class ExportSaleService extends CrudService<ExportSale, ExportSaleRequest
     private static final Set<String> EDITABLE_STATUSES = Set.of("DRAFT", "PENDING_DOCS", "REVISION_REQUIRED");
     private static final Set<String> ALLOWED_CURRENCIES = Set.of("USD", "EUR", "GBP", "AUD", "LKR");
     private static final Set<String> ALLOWED_DOC_STATUSES = Set.of("MISSING", "PENDING", "APPROVED");
+    private static final Set<String> ALLOWED_VERIFICATIONS = Set.of("UNVERIFIED", "VERIFIED", "DEFECTIVE");
 
     private final ReferenceGenerator references;
     private final ExportDocumentRepository exportDocumentRepository;
@@ -217,14 +218,55 @@ public class ExportSaleService extends CrudService<ExportSale, ExportSaleRequest
     /** Adds one sales.export_documents row under an export_sales row. */
     @Transactional
     public ExportDocumentResponse addExportDocument(Long id, ExportDocumentRequest request) {
-        load(id);
-        // TODO(FR-43): check the parent's status allows new documents and apply any business rule.
+        ExportSale parent = load(id);
+        if (!EDITABLE_STATUSES.contains(parent.getStatus())) {
+            throw new ApiException(
+                PlatformErrorCode.INVALID_STATUS,
+                "Cannot add documents when export sale status is " + parent.getStatus()
+                    + ". Allowed in: DRAFT, PENDING_DOCS, REVISION_REQUIRED.");
+        }
         ExportDocument child = new ExportDocument();
         ExportDocumentMapper.apply(request, child);
+        validateDocumentFields(child);
         child.setExportSaleId(id);
         child = exportDocumentRepository.saveAndFlush(child);
         ExportDocumentResponse out = ExportDocumentMapper.toResponse(child);
         audit.record("CREATE", "sales.export_documents", child.getId(), null, out);
         return out;
+    }
+
+    private void validateDocumentFields(ExportDocument doc) {
+        if (doc.getDocType() == null || doc.getDocType().isBlank()) {
+            throw new ApiException(
+                PlatformErrorCode.VALIDATION_FAILED,
+                "docType is required.");
+        }
+        doc.setDocType(doc.getDocType().trim().toUpperCase(Locale.ROOT));
+
+        if (doc.getRequired() == null) {
+            doc.setRequired(Boolean.TRUE);
+        }
+
+        String verification = doc.getVerification() == null || doc.getVerification().isBlank()
+            ? "UNVERIFIED"
+            : doc.getVerification().trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_VERIFICATIONS.contains(verification)) {
+            throw new ApiException(
+                PlatformErrorCode.VALIDATION_FAILED,
+                "Unsupported verification status: " + doc.getVerification()
+                    + ". Allowed: UNVERIFIED, VERIFIED, DEFECTIVE.");
+        }
+        doc.setVerification(verification);
+
+        String defectNote = doc.getDefectNote() == null ? null : doc.getDefectNote().trim();
+        if (defectNote != null && defectNote.isEmpty()) {
+            defectNote = null;
+        }
+        doc.setDefectNote(defectNote);
+        if ("DEFECTIVE".equals(verification) && defectNote == null) {
+            throw new ApiException(
+                PlatformErrorCode.VALIDATION_FAILED,
+                "defectNote is required when verification is DEFECTIVE.");
+        }
     }
 }
