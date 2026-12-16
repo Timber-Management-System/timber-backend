@@ -6,7 +6,7 @@
 | Java package | `lk.timbertrack.finance.fr47_wages` |
 | Frontend folder | `src/modules/finance/fr-47-wages` in timber-frontend |
 | Branch | `feature/fr-47-wages` |
-| Owner (week plan) | D21 |
+| Owner (week plan) | D22 |
 | Permission area | `INVOICES_PAYMENTS` |
 
 Wages are entered per worker per week, approved by a second person, and summed per crew with the m³ that crew
