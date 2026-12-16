@@ -35,8 +35,8 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/TraceabilityService.java` → `search` (now 501): Search by log number, batch, invoice or QR code and return the chain of custody: permit, tree, log, trip, receipt, processing order, output batch, dispatch, invoice. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/inventory/fr33_traceability/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/TraceabilityService.java` → `search` (now 501): Search by log number, batch, invoice or QR code and return the chain of custody: permit, tree, log, trip, receipt, processing order, output batch, dispatch, invoice. Replace `JsonNode` with a DTO record.
+- [x] Tests: add `src/test/java/lk/timbertrack/inventory/fr33_traceability/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-33)` and `NotImplementedYetException`.
 
