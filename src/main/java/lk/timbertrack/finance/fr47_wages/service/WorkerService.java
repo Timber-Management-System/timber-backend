@@ -2,6 +2,8 @@ package lk.timbertrack.finance.fr47_wages.service;
 
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.crud.CrudService;
 import lk.timbertrack.finance.fr47_wages.api.dto.WorkerRequest;
 import lk.timbertrack.finance.fr47_wages.api.dto.WorkerResponse;
@@ -68,12 +70,15 @@ public class WorkerService extends CrudService<Worker, WorkerRequest, WorkerResp
 
     @Override
     protected void beforeCreate(Worker e, WorkerRequest r) {
-        // TODO(FR-47): add business checks for a new row here (see README.md in this folder).
+        // The weekly crew summary and labour cost per m³ need the crew; wage records copy the rates.
+        if (e.getCrew() == null || e.getDailyRate() == null || e.getOvertimeRate() == null) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "crew, dailyRate and overtimeRate are required for a new worker");
+        }
     }
 
     @Override
     protected void beforeUpdate(Worker e, WorkerRequest r) {
-        // TODO(FR-47): block changes that the current status does not allow (for example after approval).
+        // Rate changes apply to new wage records only: each record keeps the rates it was entered with.
     }
 
 
