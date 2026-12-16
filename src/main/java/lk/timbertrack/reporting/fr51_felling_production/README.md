@@ -13,7 +13,7 @@
 
 | Method | Path | Permission | What it does |
 | --- | --- | --- | --- |
-| GET | /api/v1/reports/felling-production | REPORTS.READ | Trees felled, logs and m³; sawmill input, output, yield and wastage. `from`, `to` (yyyy-MM-dd, default the last two years), `format=json` (default), `csv` or `pdf`. |
+| GET | /api/v1/reports/felling-production | REPORTS.READ | Trees felled, logs and m³; sawmill input, output, yield and wastage. `from`, `to` (yyyy-MM-dd, default the last two years), `format=json` (default), `csv`, `pdf` or `xlsx`. |
 
 ### JSON (the frontend's FellingProductionData)
 
@@ -27,13 +27,14 @@
 
 The page applies BR-14 and BR-15 itself and leaves a run with output above input out of the yield figures.
 
-### CSV and PDF
+### CSV, PDF and XLSX
 
 Two tables: felling by day, site, permit and species; production runs with yield %, wastage, by-product and a BR-14 check.
-- The file is named `felling-production-<date>.csv|pdf`.
+- The file is named `felling-production-<date>.csv|pdf|xlsx` (XLSX: one sheet per table).
 - A bad date, `from` after `to`, or an unknown format returns 400 `VALIDATION_FAILED`.
 
 The format switch and the file layout are shared with the other reports in `reporting/common/service/ReportExport.java`.
+`service/FellingProductionRenderer.java` lets FR-55 schedule this report as `felling-production` for a period.
 
 ## Tables owned by this FR
 
@@ -43,5 +44,5 @@ sawmill.processing_inputs, sawmill.production_outputs, sawmill.production_output
 ## Tests
 
 `src/test/java/lk/timbertrack/reporting/fr51_felling_production/FellingProductionIntegrationTest.java`:
-- felling and a production run (with a voided tree and a draft output left out), wastage mapping and by-product, the date filter, CSV and PDF;
+- felling and a production run (with a voided tree and a draft output left out), wastage mapping and by-product, the date filter, CSV, PDF and XLSX;
 - bad dates, and a user without REPORTS.

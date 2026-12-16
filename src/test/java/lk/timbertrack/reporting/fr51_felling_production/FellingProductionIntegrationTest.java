@@ -113,6 +113,8 @@ class FellingProductionIntegrationTest extends ApiTestBase {
         assertThat(csv).contains("PO-P" + tag + "," + day.plusDays(2) + ",Band Saw " + tag + ",Teak " + tag + ",2,4,2.2,55,1.8,1.4,");
         byte[] pdf = call(get(URL + "?format=pdf")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+        byte[] xlsx = call(get(URL + "?format=xlsx")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(new String(xlsx, 0, 2, StandardCharsets.US_ASCII)).isEqualTo("PK");
     }
 
     @Test
