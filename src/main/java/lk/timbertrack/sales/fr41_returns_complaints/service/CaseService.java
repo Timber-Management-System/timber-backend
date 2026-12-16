@@ -91,15 +91,20 @@ public class CaseService {
     /** Raise a case for the customer named in the input. */
     @Transactional
     public Case create(CaseInput in) {
-        return create(in, ledger.customerRef(in.customerCode()));
+        return create(in, ledger.customerRef(in.customerCode()), false);
     }
 
     /**
-     * Raise a case for a given customer. The customer portal (FR-42) calls this with the signed-in customer, whatever
-     * customerCode the input carries.
+     * A case the customer raises in the portal (FR-42) for their own account, channel PORTAL. A return names the invoice
+     * but not the items yet: the yard checks what came back and the sales team adds the exact items. The description is
+     * also the customer's first message.
      */
     @Transactional
-    public Case create(CaseInput in, CustomerRef customer) {
+    public Case createFromPortal(CaseInput in, CustomerRef customer) {
+        return create(in, customer, true);
+    }
+
+    private Case create(CaseInput in, CustomerRef customer, boolean portal) {
         String description = text(in.description(), "description");
         boolean isReturn = "RETURN".equals(in.type());
         Long invoiceId = parseId(in.invoiceId());
@@ -125,7 +130,7 @@ public class CaseService {
                     rs.getString("description"), rs.getBigDecimal("quantity_m3"), rs.getBigDecimal("unit_price")));
         }
         List<CaseItemInput> items = in.items() == null ? List.of() : in.items();
-        if (isReturn && items.isEmpty()) {
+        if (isReturn && items.isEmpty() && !portal) {
             throw new ApiException(ReturnsErrorCode.NO_ITEMS, "Pick at least one invoice line to return", Map.of("field", "items"));
         }
         List<Object[]> rows = new ArrayList<>();
@@ -159,7 +164,7 @@ public class CaseService {
                         :user, :user)
                 RETURNING id
                 """, new MapSqlParameterSource("no", caseNo).addValue("type", in.type()).addValue("customer", customer.id())
-                .addValue("invoice", invoiceId).addValue("order", orderId).addValue("channel", in.channel())
+                .addValue("invoice", invoiceId).addValue("order", orderId).addValue("channel", portal ? "PORTAL" : in.channel())
                 .addValue("category", in.category()).addValue("description", description)
                 .addValue("status", inspect ? "INSPECTION" : "OPEN").addValue("user", user)
                 .addValue("due", CompanyClock.today().plusDays(SLA_DAYS)), Long.class);
@@ -169,6 +174,9 @@ public class CaseService {
                     VALUES (:case, :line, :description, :qty, :price, :user, :user)
                     """, new MapSqlParameterSource("case", id).addValue("line", row[0]).addValue("description", row[1])
                     .addValue("qty", row[2]).addValue("price", row[3]).addValue("user", user));
+        }
+        if (portal) {
+            message(id, description, true, user);
         }
         Case saved = ledger.salesCase(id);
         audit.record("CREATE", "sales.cases", id, null, saved);
@@ -338,6 +346,26 @@ public class CaseService {
         long message = message(c.id(), text, in.external(), CurrentUser.idOrNull());
         audit.record("MESSAGE", "sales.case_messages", message, null, Map.of("caseNo", c.caseNo(), "external", in.external()));
         return ledger.salesCase(id);
+    }
+
+    /**
+     * The customer replies in the portal (FR-42) on one of their own cases (404 for anyone else's), until it is closed.
+     */
+    @Transactional
+    public void replyFromPortal(long id, long customerId, String text) {
+        CaseRow c = lock(id);
+        if (c.customerId() != customerId) {
+            throw new NotFoundException("case", id);
+        }
+        if ("CLOSED".equals(c.status())) {
+            throw new ApiException(ReturnsErrorCode.WRONG_STATUS, "Case " + c.caseNo() + " is closed", Map.of("status", c.status()));
+        }
+        String body = text == null ? "" : text.trim();
+        if (body.isEmpty()) {
+            throw new ApiException(ReturnsErrorCode.TEXT_REQUIRED, "Write the message", Map.of("field", "text"));
+        }
+        long message = message(id, body, true, CurrentUser.idOrNull());
+        audit.record("MESSAGE", "sales.case_messages", message, null, Map.of("caseNo", c.caseNo(), "external", true, "portal", true));
     }
 
     /** The claim is not valid: the case is kept as REJECTED and the customer is told why (BR-09: never deleted). */

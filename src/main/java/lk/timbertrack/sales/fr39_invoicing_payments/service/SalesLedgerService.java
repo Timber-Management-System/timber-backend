@@ -47,7 +47,7 @@ public class SalesLedgerService {
     private static final String CUSTOMERS = """
             SELECT c.customer_code, COALESCE(c.name, c.customer_code) AS name, c.type, COALESCE(c.credit_limit, 0) AS credit_limit,
                    COALESCE(c.payment_terms_days, %d) AS terms, c.on_hold, c.hold_reason, c.contact_name, c.email, c.phone,
-                   COALESCE(c.portal_access, 'NONE') AS portal_access
+                   COALESCE(c.portal_access, 'NONE') AS portal_access, c.portal_invited_at
               FROM sales.customers c
              WHERE (CAST(:customer AS bigint) IS NULL OR c.id = :customer)
              ORDER BY lower(COALESCE(c.name, c.customer_code)), c.id
@@ -362,7 +362,7 @@ public class SalesLedgerService {
     private Customer customer(ResultSet rs, int n) throws SQLException {
         return new Customer(rs.getString("customer_code"), rs.getString("name"), rs.getString("type"), rs.getBigDecimal("credit_limit"),
                 rs.getInt("terms"), rs.getBoolean("on_hold"), rs.getString("hold_reason"), rs.getString("contact_name"),
-                rs.getString("email"), rs.getString("phone"), rs.getString("portal_access"), null);
+                rs.getString("email"), rs.getString("phone"), rs.getString("portal_access"), instant(rs, "portal_invited_at"));
     }
 
     private CreditNote creditNote(ResultSet rs, int n) throws SQLException {

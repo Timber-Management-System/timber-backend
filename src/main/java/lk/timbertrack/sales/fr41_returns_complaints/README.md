@@ -65,7 +65,8 @@ has no receipt API yet; when it has one, call it from `ReturnStockReceipt` inste
 
 ## For the customer portal (FR-42)
 
-`CaseService.create(input, customer)` raises a case for a given customer (use the signed-in customer, channel PORTAL).
+`CaseService.createFromPortal(input, customer)` raises a case for the signed-in customer (channel PORTAL; a return may
+come without items, and the description is also the customer's first message).
 `external = false` messages are internal notes and must not be shown in the portal.
 
 ## Tables
