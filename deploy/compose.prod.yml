@@ -38,10 +38,72 @@ services:
       MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      TT_BACKUP_DIR: /var/lib/timbertrack/backups
+      TT_BACKUP_TOKEN: ${TT_BACKUP_TOKEN:?set in deploy/.env}
     volumes:
       - files:/var/lib/timbertrack/files
+      - backups:/var/lib/timbertrack/backups:ro
     expose:
       - "8080"
+
+  # FR-58 / SDD 6.12: the API never runs pg_dump. This container runs the nightly AUTO backup at the time set on
+  # screen S-23, picks up "run now" and restore requests from the API, reports every result back with the shared
+  # token, deletes dump files older than the retention days (the register rows stay, BR-09) and, when
+  # BACKUP_AGE_RECIPIENT is set, writes an age-encrypted copy to /backups/offsite for the off-server copy job.
+  backup:
+    build:
+      context: ./backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in deploy/.env}
+      PGDATABASE: timbertrack
+      TT_BACKUP_TOKEN: ${TT_BACKUP_TOKEN:?set in deploy/.env}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+    volumes:
+      - backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -u
+        API=http://api:8080/api/v1/internal/backups
+        mkdir -p /backups/offsite
+        report() { curl -sS -H "X-Backup-Token: $$TT_BACKUP_TOKEN" -H 'Content-Type: application/json' -d "$$2" "$$API/$$1" >/dev/null || true; }
+        dump() {
+          name="timbertrack-$$(date +%Y%m%d-%H%M%S)-$$2.dump"
+          if pg_dump -Fc -f "/backups/$$name" 2>/tmp/dump.err; then
+            size=$$(stat -c %s "/backups/$$name"); sha=$$(sha256sum "/backups/$$name" | cut -d' ' -f1)
+            if [ -n "$$BACKUP_AGE_RECIPIENT" ]; then age -r "$$BACKUP_AGE_RECIPIENT" -o "/backups/offsite/$$name.age" "/backups/$$name"; fi
+            report result "$$(jq -n --argjson id "$${1:-null}" --arg f "$$name" --argjson s "$$size" --arg h "$$sha" '{id:$$id,status:"SUCCESS",fileName:$$f,sizeBytes:$$s,sha256:$$h}')"
+          else
+            report result "$$(jq -n --argjson id "$${1:-null}" --arg e "$$(head -c 1500 /tmp/dump.err)" '{id:$$id,status:"FAILED",error:$$e}')"
+          fi
+        }
+        while true; do
+          sched=$$(psql -tAF' ' -c "SELECT active, to_char(run_time, 'HH24:MI'), COALESCE(keep_daily, 14) FROM admin.backup_schedule ORDER BY id LIMIT 1" 2>/dev/null)
+          set -- $$sched
+          if [ "$${1:-f}" = "t" ] && [ "$$(date +%H:%M)" = "$${2:-}" ] && [ ! -f "/backups/.auto-$$(date +%Y%m%d)" ]; then
+            touch "/backups/.auto-$$(date +%Y%m%d)"; dump "" AUTO
+            find /backups -maxdepth 2 -name 'timbertrack-*' -mtime +"$${3:-14}" -delete
+          fi
+          work=$$(curl -sS -H "X-Backup-Token: $$TT_BACKUP_TOKEN" "$$API/pending" || echo '{}')
+          for row in $$(echo "$$work" | jq -c '.backups[]?'); do dump "$$(echo "$$row" | jq -r .id)" "$$(echo "$$row" | jq -r .type)"; done
+          for row in $$(echo "$$work" | jq -c '.restores[]?'); do
+            id=$$(echo "$$row" | jq -r .id); file=$$(echo "$$row" | jq -r .fileName)
+            if pg_restore --clean --if-exists --single-transaction -d "$$PGDATABASE" "/backups/$$file" 2>/tmp/restore.err; then
+              report "$$id/restore-result" '{"success":true}'
+            else
+              report "$$id/restore-result" "$$(jq -n --arg e "$$(head -c 1500 /tmp/restore.err)" '{success:false,error:$$e}')"
+            fi
+          done
+          sleep 30
+        done
 
   caddy:
     image: caddy:2-alpine
@@ -61,5 +123,6 @@ services:
 volumes:
   pgdata:
   files:
+  backups:
   caddy_data:
   caddy_config:

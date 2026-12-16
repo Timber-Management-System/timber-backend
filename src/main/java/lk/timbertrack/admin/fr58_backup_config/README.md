@@ -13,21 +13,36 @@ Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.m
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+Frontend: `src/modules/audit-admin/fr-58-backup-config` and `src/shared/lib/system-settings.ts`.
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/backups | USERS_SETTINGS.READ | Works | List admin.backups (paging, filters, sort, q) |
-| GET | /api/v1/backups/{id} | USERS_SETTINGS.READ | Works | Get one row |
-| GET | /api/v1/backups/schedule | USERS_SETTINGS.READ | Works | List admin.backup_schedule (paging, filters, sort, q) |
-| GET | /api/v1/backups/schedule/{id} | USERS_SETTINGS.READ | Works | Get one row |
-| POST | /api/v1/backups/schedule | USERS_SETTINGS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/backups/schedule/{id} | USERS_SETTINGS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/backups/run | USERS_SETTINGS.UPDATE | 501 TODO | Start a manual pg_dump backup now (insert a RUNNING row, run the dump, update the row). |
-| POST | /api/v1/backups/{id}/restore-check | USERS_SETTINGS.UPDATE | 501 TODO | Restore the backup into a scratch database and report whether it is usable. |
-| GET | /api/v1/settings | USERS_SETTINGS.READ | Works | All system settings sections |
-| PUT | /api/v1/settings/{section} | USERS_SETTINGS.UPDATE | Works | Replace one section (with version) |
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/settings | USERS_SETTINGS.READ | Every section with its version |
+| GET | /api/v1/settings/{section} | general: signed in; others USERS_SETTINGS.READ | The section's values (FR-58.6) |
+| PUT | /api/v1/settings/{section} | USERS_SETTINGS.UPDATE | Save the values (or `{values, version}` for a 409 on a stale save); general, security, entry, transport validated |
+| GET | /api/v1/backups | USERS_SETTINGS.READ | Register, newest first, filter `type` (FR-58.1) |
+| GET | /api/v1/backups/summary | USERS_SETTINGS.READ | Last backup, next run, retention, storage used |
+| POST | /api/v1/backups | USERS_SETTINGS.UPDATE | Run now: a MANUAL request for the backup container; 409 OPERATION_IN_PROGRESS (FR-58.2) |
+| POST | /api/v1/backups/{id}/restore | USERS_SETTINGS.APPROVE | Password again + `RESTORE`; SAFETY backup first (FR-58.3) |
+| GET | /api/v1/backups/{id}/download | USERS_SETTINGS.APPROVE | The dump file; audited (FR-58.4) |
+| GET, PUT | /api/v1/backups/schedule | READ / UPDATE | Time, retention days, storage, failure e-mail (FR-58.5) |
+| GET | /api/v1/internal/backups/pending | X-Backup-Token | For the backup container: requested backups and restores |
+| POST | /api/v1/internal/backups/result, /{id}/restore-result | X-Backup-Token | The container reports results; failures notify administrators (`job-failed`) |
+
+## How backups run
+
+The API never runs `pg_dump` (SDD 6.12). The `backup` service in `deploy/compose.prod.yml` runs the nightly AUTO backup
+at the scheduled time, polls `/internal/backups/pending` every 30 seconds for MANUAL/SAFETY backups and restores, and
+reports each result with `TT_BACKUP_TOKEN`. Dump files older than the retention days are deleted; register rows stay (BR-09).
+With `BACKUP_AGE_RECIPIENT` set, an age-encrypted copy goes to `/backups/offsite` for the off-server copy.
+Caddy blocks `/api/v1/internal/*` from the internet.
+
+Note: a restore replaces the whole database, including the backup register, so the register afterwards shows the state at
+the time of that backup. The restore request and its result are in the audit log and the container log.
+
+## For other modules
+
+`SettingsService.entryDeadlineDays()` (BR-10), `transportTolerancePct()` (BR-11), `companyName()` (documents).
 
 ## Tables owned by this FR
 
@@ -45,15 +60,10 @@ No business rule is owned by this FR.
 
 Call the rule class from your service. Never copy its logic.
 
-## Your TODO list
+## Status
 
-- [ ] `service/BackupScheduleService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/BackupScheduleService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/BackupConfigExtrasService.java` → `runBackup` (now 501): Start a manual pg_dump backup now (insert a RUNNING row, run the dump, update the row). Replace `JsonNode` with a DTO record.
-- [ ] `service/BackupConfigExtrasService.java` → `restoreCheck` (now 501): Restore the backup into a scratch database and report whether it is usable. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/admin/fr58_backup_config/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-58)` and `NotImplementedYetException`.
+Done, with tests in `src/test/java/lk/timbertrack/admin/fr58_backup_config/`. Migration `V2026_12_15_1300__fr58_backup_requests_and_settings.sql`.
+The security section's `passwordMinLength` is 8, what FR-01 enforces today; SEC-01 asks for 12 (owner to decide).
 
 ## Folder layout
 

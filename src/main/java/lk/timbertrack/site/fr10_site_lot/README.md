@@ -6,64 +6,76 @@
 | Java package | `lk.timbertrack.site.fr10_site_lot` |
 | Frontend folder | `src/modules/site-tree/fr-10-site-lot` in timber-frontend |
 | Branch | `feature/fr-10-site-lot` |
-| Owner (week plan) | D06 |
 | Permission area | `TREES_FELLING` |
+| Screens | S-03.1 Sites & lots, S-03.2 Register site / lot, S-03.8 Site / lot detail |
 
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
+## What it does
+
+The register works per **lot** (one row = one lot of a site), the way the S-03.1 screen shows it.
+
+- Registering a lot with a site name that does not exist yet creates the site (`site_code` = `SITE-yyyy-nnnnnn`).
+  Site names are unique, case ignored.
+- All lots of a site are in one district. The district can change while the lot is the site's only lot.
+- Owner, ownership (STATE, PRIVATE, LEASED), GN division, access notes and the GPS point are kept per lot.
+- The site's area is the total of its open lots.
+- `permit` = a felling permit number (FR-05). The lot is added to that permit's lot list. Only DRAFT, PENDING or
+  ACTIVE permits, and only a permit on the same site (a permit without a site takes the lot's site).
+  Removing a lot from a permit is done on the permit (FR-05 edit), not here (`PERMIT_LINKED`).
+- A lot that has trees or is on a permit can't move to another site.
+- No delete (BR-09). A lot is **closed** with a reason (10+ characters). When the last open lot closes, the site
+  is closed too, and no new lots can be added to it.
+
+Lot status is worked out on every read, so it is never out of date:
+
+| Status | When |
+| --- | --- |
+| `CLOSED` | the lot was closed |
+| `QUOTA_USED` | the lot's current permit has approved felling (FR-06) up to its volume quota |
+| `SURVEY_PENDING` | no tree surveyed on the lot yet (FR-11; rejected trees don't count) |
+| `ACTIVE` | otherwise |
+
+The lot's current permit is its newest permit still in use (ACTIVE, SUSPENDED, PENDING, DRAFT), else its newest
+permit. Rejected permits are ignored.
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/site-tree/site-lots | TREES_FELLING.READ | Paged list. `q` (site, lot, owner, district, site code), `district`, `ownershipType`, `permit`, `status` |
+| GET | /api/v1/site-tree/site-lots/form-options | TREES_FELLING.READ | The 25 districts and the permits a lot can be linked to |
+| GET | /api/v1/site-tree/site-lots/{id} | TREES_FELLING.READ | One lot |
+| POST | /api/v1/site-tree/site-lots | TREES_FELLING.CREATE | Register a lot |
+| PUT | /api/v1/site-tree/site-lots/{id} | TREES_FELLING.UPDATE | Edit a lot; send `version` to get `VERSION_CONFLICT` when someone saved first |
+| POST | /api/v1/site-tree/site-lots/{id}/close | TREES_FELLING.APPROVE | Close a lot: `{ "reason": "...", "version": n }` |
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/site-tree/sites | TREES_FELLING.READ | Works | List site.sites (paging, filters, sort, q) |
-| GET | /api/v1/site-tree/sites/{id} | TREES_FELLING.READ | Works | Get one row |
-| POST | /api/v1/site-tree/sites | TREES_FELLING.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/site-tree/sites/{id} | TREES_FELLING.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/site-tree/sites/{id}/close | TREES_FELLING.APPROVE | Works + TODO checks | ACTIVE/SURVEY_PENDING/QUOTA_USED → CLOSED. Close a site when work is finished. |
-| GET | /api/v1/site-tree/sites/{id}/lots | TREES_FELLING.READ | Works | List site.lots |
-| POST | /api/v1/site-tree/sites/{id}/lots | TREES_FELLING.UPDATE | Works + TODO checks | Add a site.lots row |
+## Errors
 
-## Tables owned by this FR
-
-| Table | Entity | File |
+| Code | HTTP | When |
 | --- | --- | --- |
-| `site.sites` | `Site` | `domain/Site.java` |
-| `site.lots` | `Lot` | `domain/Lot.java` |
+| `DUPLICATE_LOT` | 409 | the lot number is already on that site |
+| `SITE_DISTRICT_MISMATCH` | 422 | the site has other lots in another district (`details.siteDistrict`) |
+| `UNKNOWN_DISTRICT` | 422 | not one of the 25 districts |
+| `PERMIT_NOT_LINKABLE` | 422 | the permit does not exist or is not DRAFT, PENDING or ACTIVE |
+| `PERMIT_OTHER_SITE` | 422 | the permit covers another site |
+| `PERMIT_LINKED` | 409 | the edit clears the permit of a lot that is on one |
+| `NOT_EDITABLE` | 409 | closed lot or site, or moving a lot that has trees or a permit |
+| `REASON_REQUIRED` | 422 | close reason shorter than 10 characters |
+| `VERSION_CONFLICT` | 409 | someone saved the lot first |
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__site_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+## For other modules
 
-## Business rules
+`SiteLotService.lotRef(id)` and `SiteLotService.findLot(siteName, lotNo)` return a `LotRef` (id, lot number,
+site id, site name, status) for FR-11 tree survey, FR-14 replanting, FR-15 work orders and FR-16 felled trees.
 
-No business rule is owned by this FR.
+## Tables
 
-Call the rule class from your service. Never copy its logic.
+| Table | Columns added by `V2026_12_15_1700__fr10_site_lot_fields.sql` |
+| --- | --- |
+| `site.sites` | unique lower(name), ownership check |
+| `site.lots` | gn_division, owner, ownership, access_notes, latitude, longitude, closed_reason, closed_at, closed_by; status OPEN / CLOSED |
 
-## Your TODO list
+## Tests
 
-- [ ] `service/SiteService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/SiteService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/SiteService.java` → `close`: Close a site when work is finished.
-- [ ] `service/SiteService.java` → `addLot`: check the parent status allows new lots.
-- [ ] Tests: add `src/test/java/lk/timbertrack/site/fr10_site_lot/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-10)` and `NotImplementedYetException`.
-
-## Folder layout
-
-```
-fr10_site_lot/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/site-tree/fr-10-site-lot` works against your endpoints.
+`src/test/java/lk/timbertrack/site/fr10_site_lot/SiteLotIntegrationTest.java`: register, duplicate lot, district
+checks, permit linking (same site, other site, unknown permit), version conflict, derived status from trees,
+filters, close (permission, reason, site closes with its last lot) and the audit log.

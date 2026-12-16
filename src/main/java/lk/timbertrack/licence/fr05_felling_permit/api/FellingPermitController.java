@@ -2,25 +2,18 @@ package lk.timbertrack.licence.fr05_felling_permit.api;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.util.List;
-import java.util.Map;
 import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
 import lk.timbertrack.core.security.RequirePermission;
-import lk.timbertrack.core.web.ActionRequest;
 import lk.timbertrack.core.web.ApiPaths;
-import lk.timbertrack.core.web.OnCreate;
-import lk.timbertrack.core.web.OnUpdate;
 import lk.timbertrack.core.web.PageQuery;
 import lk.timbertrack.core.web.PageResponse;
-import lk.timbertrack.licence.fr05_felling_permit.api.dto.FellingPermitRequest;
-import lk.timbertrack.licence.fr05_felling_permit.api.dto.FellingPermitResponse;
-import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitAmendmentRequest;
-import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitAmendmentResponse;
-import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitLotRequest;
-import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitLotResponse;
-import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitSpeciesQuotaRequest;
-import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitSpeciesQuotaResponse;
+import lk.timbertrack.licence.fr05_felling_permit.api.dto.AmendQuotaRequest;
+import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitFormOptions;
+import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitInput;
+import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitReasonRequest;
+import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitSummaryResponse;
+import lk.timbertrack.licence.fr05_felling_permit.api.dto.PermitView;
 import lk.timbertrack.licence.fr05_felling_permit.service.FellingPermitService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
@@ -35,11 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * FR-05 Felling permit: REST endpoints for licence.felling_permits.
- * Controllers only translate HTTP to service calls. No business logic and no repositories here.
- * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
- */
+/** FR-05 felling permits (screens S-02.1, S-02.3, S-18.3; sequence diagram B). No delete (BR-09). */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/licence-permit/felling-permits")
 @Tag(name = "FR-05 Felling permit")
@@ -53,110 +42,79 @@ public class FellingPermitController {
 
     @GetMapping
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
-    @Operation(summary = "List felling permits", description = "1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
-    public PageResponse<FellingPermitResponse> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
-        return service.list(page, params);
+    @Operation(summary = "List felling permits", description = "q = permit, licence or site; status = DRAFT|PENDING|ACTIVE|SUSPENDED|EXPIRED|REJECTED|expiring.")
+    public PageResponse<PermitView> list(@ParameterObject PageQuery page, @RequestParam(required = false) String status) {
+        return service.list(page, status);
+    }
+
+    @GetMapping("/summary")
+    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
+    @Operation(summary = "Counts for the register cards")
+    public PermitSummaryResponse summary() {
+        return service.summary();
+    }
+
+    @GetMapping("/form-options")
+    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
+    @Operation(summary = "Licences, authorities, sites with lots, species and the volume method for the permit form")
+    public PermitFormOptions formOptions() {
+        return service.formOptions();
     }
 
     @GetMapping("/{id}")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
-    @Operation(summary = "Get one felling permit")
-    public FellingPermitResponse get(@PathVariable Long id) {
+    @Operation(summary = "Get one felling permit with its quota split and amendments")
+    public PermitView get(@PathVariable Long id) {
         return service.get(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.CREATE)
-    @Operation(summary = "Create a felling permit", description = "Send an Idempotency-Key header (UUID) so a retried request does not create a second row.")
-    public FellingPermitResponse create(@Validated(OnCreate.class) @RequestBody FellingPermitRequest request) {
-        return service.create(request);
+    @Operation(summary = "Record a felling permit", description = "draft = true saves a DRAFT; otherwise it is checked (BR-02, BR-06) and sent for approval (PENDING).")
+    public PermitView create(@Validated @RequestBody PermitInput input) {
+        return service.create(input);
     }
 
     @PutMapping("/{id}")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.UPDATE)
-    @Operation(summary = "Update a felling permit", description = "Only non-null fields change. version must match (409 VERSION_CONFLICT if someone saved first).")
-    public FellingPermitResponse update(@PathVariable Long id, @Validated(OnUpdate.class) @RequestBody FellingPermitRequest request) {
-        return service.update(id, request);
-    }
-
-    @PostMapping("/{id}/submit")
-    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.UPDATE)
-    @Operation(summary = "Send the permit for approval")
-    public FellingPermitResponse submit(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.submit(id, body);
+    @Operation(summary = "Edit a DRAFT or PENDING permit", description = "409 NOT_EDITABLE once it is decided.")
+    public PermitView update(@PathVariable Long id, @Validated @RequestBody PermitInput input) {
+        return service.update(id, input);
     }
 
     @PostMapping("/{id}/approve")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
-    @Operation(summary = "Approve the permit")
-    public FellingPermitResponse approve(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.approve(id, body);
+    @Operation(summary = "Approve a pending permit (BR-07: not by the person who recorded it)")
+    public PermitView approve(@PathVariable Long id, @Validated @RequestBody(required = false) PermitReasonRequest body) {
+        return service.approve(id, body == null ? null : body.reason());
     }
 
     @PostMapping("/{id}/reject")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
-    @Operation(summary = "Reject the permit with a reason")
-    public FellingPermitResponse reject(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.reject(id, body);
+    @Operation(summary = "Reject a pending permit with a reason")
+    public PermitView reject(@PathVariable Long id, @Validated @RequestBody PermitReasonRequest body) {
+        return service.reject(id, body.reason());
     }
 
     @PostMapping("/{id}/suspend")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
-    @Operation(summary = "Suspend an active permit (store the reason in suspend_reason)")
-    public FellingPermitResponse suspend(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.suspend(id, body);
+    @Operation(summary = "Suspend an active permit with a reason (felling is blocked)")
+    public PermitView suspend(@PathVariable Long id, @Validated @RequestBody PermitReasonRequest body) {
+        return service.suspend(id, body.reason());
     }
 
-    @PostMapping("/{id}/close")
+    @PostMapping("/{id}/reinstate")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
-    @Operation(summary = "Close the permit when felling is finished")
-    public FellingPermitResponse close(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.close(id, body);
-    }
-
-    @GetMapping("/{id}/lots")
-    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
-    @Operation(summary = "List the lots of one felling permit")
-    public List<PermitLotResponse> listLots(@PathVariable Long id) {
-        return service.listLots(id);
-    }
-
-    @PostMapping("/{id}/lots")
-    @ResponseStatus(HttpStatus.CREATED)
-    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.UPDATE)
-    @Operation(summary = "Add a row to the lots of one felling permit")
-    public PermitLotResponse addPermitLot(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody PermitLotRequest request) {
-        return service.addPermitLot(id, request);
-    }
-
-    @GetMapping("/{id}/species-quotas")
-    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
-    @Operation(summary = "List the species-quotas of one felling permit")
-    public List<PermitSpeciesQuotaResponse> listSpeciesQuotas(@PathVariable Long id) {
-        return service.listSpeciesQuotas(id);
-    }
-
-    @PostMapping("/{id}/species-quotas")
-    @ResponseStatus(HttpStatus.CREATED)
-    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.UPDATE)
-    @Operation(summary = "Add a row to the species-quotas of one felling permit")
-    public PermitSpeciesQuotaResponse addPermitSpeciesQuota(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody PermitSpeciesQuotaRequest request) {
-        return service.addPermitSpeciesQuota(id, request);
-    }
-
-    @GetMapping("/{id}/amendments")
-    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
-    @Operation(summary = "List the amendments of one felling permit")
-    public List<PermitAmendmentResponse> listAmendments(@PathVariable Long id) {
-        return service.listAmendments(id);
+    @Operation(summary = "Reinstate a suspended permit with a reason")
+    public PermitView reinstate(@PathVariable Long id, @Validated @RequestBody PermitReasonRequest body) {
+        return service.reinstate(id, body.reason());
     }
 
     @PostMapping("/{id}/amendments")
-    @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.UPDATE)
-    @Operation(summary = "Add a row to the amendments of one felling permit")
-    public PermitAmendmentResponse addPermitAmendment(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody PermitAmendmentRequest request) {
-        return service.addPermitAmendment(id, request);
+    @Operation(summary = "Amend the quota", description = "Never below what is already felled (422 QUOTA_BELOW_USED); the change is kept (BR-09).")
+    public PermitView amend(@PathVariable Long id, @Validated @RequestBody AmendQuotaRequest input) {
+        return service.amend(id, input);
     }
 }

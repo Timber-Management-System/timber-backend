@@ -2,21 +2,17 @@ package lk.timbertrack.licence.fr08_transport_permit.api;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.util.List;
-import java.util.Map;
 import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
 import lk.timbertrack.core.security.RequirePermission;
-import lk.timbertrack.core.web.ActionRequest;
 import lk.timbertrack.core.web.ApiPaths;
-import lk.timbertrack.core.web.OnCreate;
-import lk.timbertrack.core.web.OnUpdate;
 import lk.timbertrack.core.web.PageQuery;
 import lk.timbertrack.core.web.PageResponse;
-import lk.timbertrack.licence.fr08_transport_permit.api.dto.TransportPermitLogRequest;
-import lk.timbertrack.licence.fr08_transport_permit.api.dto.TransportPermitLogResponse;
-import lk.timbertrack.licence.fr08_transport_permit.api.dto.TransportPermitRequest;
-import lk.timbertrack.licence.fr08_transport_permit.api.dto.TransportPermitResponse;
+import lk.timbertrack.licence.fr08_transport_permit.api.dto.TransportAdjustmentRequest;
+import lk.timbertrack.licence.fr08_transport_permit.api.dto.TransportFormOptions;
+import lk.timbertrack.licence.fr08_transport_permit.api.dto.TransportPermitInput;
+import lk.timbertrack.licence.fr08_transport_permit.api.dto.TransportPermitView;
+import lk.timbertrack.licence.fr08_transport_permit.api.dto.TransportReasonRequest;
 import lk.timbertrack.licence.fr08_transport_permit.service.TransportPermitService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
@@ -31,11 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * FR-08 Transport permit: REST endpoints for licence.transport_permits.
- * Controllers only translate HTTP to service calls. No business logic and no repositories here.
- * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
- */
+/** FR-08 transport permits (screen S-02.6). No delete (BR-09). */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/licence-permit/transport-permits")
 @Tag(name = "FR-08 Transport permit")
@@ -49,73 +41,67 @@ public class TransportPermitController {
 
     @GetMapping
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
-    @Operation(summary = "List transport permits", description = "1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
-    public PageResponse<TransportPermitResponse> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
-        return service.list(page, params);
+    @Operation(summary = "List transport permits", description = "q = permit, felling permit, delivery note or vehicle; status; parent = felling permit number.")
+    public PageResponse<TransportPermitView> list(@ParameterObject PageQuery page, @RequestParam(required = false) String status,
+            @RequestParam(required = false) String parent) {
+        return service.list(page, status, parent);
+    }
+
+    @GetMapping("/form-options")
+    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
+    @Operation(summary = "Active felling permits with quota left, and the QR-tagged logs still at the site")
+    public TransportFormOptions formOptions() {
+        return service.formOptions();
     }
 
     @GetMapping("/{id}")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
-    @Operation(summary = "Get one transport permit")
-    public TransportPermitResponse get(@PathVariable Long id) {
+    @Operation(summary = "One transport permit with its logs and audit trail")
+    public TransportPermitView get(@PathVariable Long id) {
         return service.get(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.CREATE)
-    @Operation(summary = "Create a transport permit", description = "Send an Idempotency-Key header (UUID) so a retried request does not create a second row.")
-    public TransportPermitResponse create(@Validated(OnCreate.class) @RequestBody TransportPermitRequest request) {
-        return service.create(request);
+    @Operation(summary = "Record a transport permit", description = "draft = true saves a DRAFT; otherwise PENDING, or ACTIVE with issueImmediately "
+            + "(needs APPROVE). 409 PERMIT_ID_EXISTS, 422 LOG_NOT_AVAILABLE, 422 PERMIT_NOT_VALID (BR-06).")
+    public TransportPermitView create(@Validated @RequestBody TransportPermitInput input) {
+        return service.create(input);
     }
 
     @PutMapping("/{id}")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.UPDATE)
-    @Operation(summary = "Update a transport permit", description = "Only non-null fields change. version must match (409 VERSION_CONFLICT if someone saved first).")
-    public TransportPermitResponse update(@PathVariable Long id, @Validated(OnUpdate.class) @RequestBody TransportPermitRequest request) {
-        return service.update(id, request);
-    }
-
-    @PostMapping("/{id}/submit")
-    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.UPDATE)
-    @Operation(summary = "Send for approval")
-    public TransportPermitResponse submit(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.submit(id, body);
+    @Operation(summary = "Edit a DRAFT or PENDING permit (409 NOT_EDITABLE otherwise)")
+    public TransportPermitView update(@PathVariable Long id, @Validated @RequestBody TransportPermitInput input) {
+        return service.update(id, input);
     }
 
     @PostMapping("/{id}/approve")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
-    @Operation(summary = "Approve")
-    public TransportPermitResponse approve(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.approve(id, body);
+    @Operation(summary = "Approve a pending permit (BR-07: not by the person who recorded it)")
+    public TransportPermitView approve(@PathVariable Long id, @Validated @RequestBody(required = false) TransportReasonRequest body) {
+        return service.approve(id, body == null ? null : body.reason());
     }
 
     @PostMapping("/{id}/reject")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
-    @Operation(summary = "Reject with a reason")
-    public TransportPermitResponse reject(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.reject(id, body);
+    @Operation(summary = "Reject a pending permit with a reason")
+    public TransportPermitView reject(@PathVariable Long id, @Validated @RequestBody TransportReasonRequest body) {
+        return service.reject(id, body.reason());
     }
 
-    @PostMapping("/{id}/cancel")
-    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
-    @Operation(summary = "Cancel the permit")
-    public TransportPermitResponse cancel(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.cancel(id, body);
+    @PostMapping("/{id}/dispatch")
+    @RequirePermission(area = Area.TRANSPORT, action = Action.UPDATE)
+    @Operation(summary = "Dispatch the next trip (409 NOT_DISPATCHABLE when none is left; BR-06 after the last day)")
+    public TransportPermitView dispatch(@PathVariable Long id) {
+        return service.dispatch(id);
     }
 
-    @GetMapping("/{id}/logs")
-    @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
-    @Operation(summary = "List the logs of one transport permit")
-    public List<TransportPermitLogResponse> listLogs(@PathVariable Long id) {
-        return service.listLogs(id);
-    }
-
-    @PostMapping("/{id}/logs")
-    @ResponseStatus(HttpStatus.CREATED)
+    @PostMapping("/{id}/adjustments")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.UPDATE)
-    @Operation(summary = "Add a row to the logs of one transport permit")
-    public TransportPermitLogResponse addTransportPermitLog(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody TransportPermitLogRequest request) {
-        return service.addTransportPermitLog(id, request);
+    @Operation(summary = "Log a BR-09 adjustment with a reason, optionally correcting the volume")
+    public TransportPermitView adjust(@PathVariable Long id, @Validated @RequestBody TransportAdjustmentRequest body) {
+        return service.adjust(id, body);
     }
 }

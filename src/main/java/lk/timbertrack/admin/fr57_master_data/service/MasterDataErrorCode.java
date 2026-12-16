@@ -1,0 +1,22 @@
+package lk.timbertrack.admin.fr57_master_data.service;
+
+import lk.timbertrack.core.error.ErrorCode;
+
+/** FR-57 error codes (SDD 11.3). */
+public enum MasterDataErrorCode implements ErrorCode {
+    /** A species code is unique for ever, also after deactivation (FR-57.1). */
+    DUPLICATE_CODE(409),
+    /** A species with open permits or stock on hand cannot be deactivated. */
+    SPECIES_IN_USE(409);
+
+    private final int httpStatus;
+
+    MasterDataErrorCode(int httpStatus) {
+        this.httpStatus = httpStatus;
+    }
+
+    @Override
+    public int httpStatus() {
+        return httpStatus;
+    }
+}

@@ -93,6 +93,11 @@ timbertrack:
     admin-password: ${TT_DEV_ADMIN_PASSWORD:}
   jobs:
     enabled: ${TT_JOBS_ENABLED:true}
+  backup:
+    # FR-58: folder where the backup container writes the dump files (mounted read-only into the api container).
+    dir: ${TT_BACKUP_DIR:./backups}
+    # FR-58: shared token the backup container sends in X-Backup-Token. Empty = internal backup endpoints refuse every call.
+    token: ${TT_BACKUP_TOKEN:}
   auth:
     # FR-01 MFA secrets are encrypted with this key (base64, 32 bytes: openssl rand -base64 32).
     # Empty: dev and test use a fixed development key; production switches MFA off.

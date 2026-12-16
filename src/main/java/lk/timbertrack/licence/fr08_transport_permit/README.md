@@ -7,71 +7,57 @@
 | Frontend folder | `src/modules/licence-permit/fr-08-transport-permit` in timber-frontend |
 | Branch | `feature/fr-08-transport-permit` |
 | Owner (week plan) | D05 |
-| Permission area | `LICENCES_PERMITS` |
-
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
+| Permission area | `LICENCES_PERMITS` (dispatch: `TRANSPORT` U) |
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+Screen S-02.6. No delete (BR-09).
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/licence-permit/transport-permits | LICENCES_PERMITS.READ | Works | List licence.transport_permits (paging, filters, sort, q) |
-| GET | /api/v1/licence-permit/transport-permits/{id} | LICENCES_PERMITS.READ | Works | Get one row |
-| POST | /api/v1/licence-permit/transport-permits | LICENCES_PERMITS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/licence-permit/transport-permits/{id} | LICENCES_PERMITS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/licence-permit/transport-permits/{id}/submit | LICENCES_PERMITS.UPDATE | Works + TODO checks | DRAFT/REJECTED → PENDING. Send for approval. BR-06: the felling permit must be ACTIVE. |
-| POST | /api/v1/licence-permit/transport-permits/{id}/approve | LICENCES_PERMITS.APPROVE | Works + TODO checks | PENDING → ACTIVE. Approve. BR-07: approver must not be the maker. |
-| POST | /api/v1/licence-permit/transport-permits/{id}/reject | LICENCES_PERMITS.APPROVE | Works + TODO checks | PENDING → REJECTED. Reject with a reason. |
-| POST | /api/v1/licence-permit/transport-permits/{id}/cancel | LICENCES_PERMITS.APPROVE | Works + TODO checks | DRAFT/PENDING/ACTIVE → CANCELLED. Cancel the permit. |
-| GET | /api/v1/licence-permit/transport-permits/{id}/logs | LICENCES_PERMITS.READ | Works | List licence.transport_permit_logs |
-| POST | /api/v1/licence-permit/transport-permits/{id}/logs | LICENCES_PERMITS.UPDATE | Works + TODO checks | Add a licence.transport_permit_logs row |
+| Method | Path | Action | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/licence-permit/transport-permits | READ | Paged; q, status, parent (felling permit number) |
+| GET | /api/v1/licence-permit/transport-permits/form-options | READ | ACTIVE felling permits with quota left, and QR-tagged logs that are still at the site and on no open permit |
+| GET | /api/v1/licence-permit/transport-permits/{id} | READ | One permit with its logs and audit trail |
+| POST | /api/v1/licence-permit/transport-permits | CREATE | `draft` → DRAFT; otherwise PENDING, or ACTIVE with `issueImmediately` (needs APPROVE) |
+| PUT | /api/v1/licence-permit/transport-permits/{id} | UPDATE | Edit a DRAFT or PENDING permit; 409 NOT_EDITABLE otherwise |
+| POST | /api/v1/licence-permit/transport-permits/{id}/approve | APPROVE | PENDING → ACTIVE; BR-07 (403 SELF_APPROVAL_NOT_ALLOWED); the felling permit is checked again |
+| POST | /api/v1/licence-permit/transport-permits/{id}/reject | APPROVE | PENDING → REJECTED with a reason |
+| POST | /api/v1/licence-permit/transport-permits/{id}/dispatch | TRANSPORT U | Next trip → IN_TRANSIT; 409 NOT_DISPATCHABLE; BR-06 after the last day |
+| POST | /api/v1/licence-permit/transport-permits/{id}/adjustments | UPDATE | BR-09 adjustment with a reason of 10+ characters, optional new volume |
 
-## Tables owned by this FR
+`permitId` is the permit number from the authority (409 PERMIT_ID_EXISTS when taken); `id` is the record id.
+
+### Checks when a permit is sent (not for a draft)
+
+| Check | Error |
+| --- | --- |
+| Felling permit ACTIVE and valid today (BR-06) | 422 PERMIT_NOT_VALID |
+| Expiry date not passed and not after the felling permit's last day (BR-06) | 400 VALIDATION_FAILED |
+| Trip or consignment reference, delivery note, vehicle and route, volume > 0 | 400 VALIDATION_FAILED |
+| Each log was felled under the felling permit, is still ACTIVE and is on no other open permit (BR-03) | 422 LOG_NOT_AVAILABLE (drafts too) |
+
+Per trip: one dispatch while ACTIVE. Per consignment: dispatch until `completedTripsCount` reaches `scheduledTripsCount`.
+`TransportPermitExpiryJob` (00:06 Asia/Colombo) sets PENDING, ACTIVE and IN_TRANSIT permits past their last day to EXPIRED.
+The audit trail on screen is read from the audit log (CREATE, UPDATE, APPROVE, REJECT, DISPATCH, ADJUST, EXPIRE).
+
+`issueImmediately` records a permit the Forest Department has already issued. It needs the APPROVE permission and
+leaves `approved_by` empty (BR-07 forbids approving your own record); the audit log keeps who recorded it.
+
+## For other modules
+
+`TransportPermitService.byNumber(no)` and `requireUsable(id, date)`: BR-04, timber moves only under an ACTIVE or
+IN_TRANSIT permit valid on that date (`TRANSPORT_PERMIT_INVALID` otherwise). For FR-20 trips and FR-21 delivery.
+
+## Tables
 
 | Table | Entity | File |
 | --- | --- | --- |
 | `licence.transport_permits` | `TransportPermit` | `domain/TransportPermit.java` |
 | `licence.transport_permit_logs` | `TransportPermitLog` | `domain/TransportPermitLog.java` |
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__licence_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+Columns added in `V2026_12_15_1500__fr08_transport_permit_fields.sql`.
 
 ## Business rules
 
-- **BR-04** a trip needs an ACTIVE transport permit valid on the day, within its m³: `businessrules/br04_transport_permit/TransportPermitRule.java`
-- **BR-06** expired or suspended licences and permits block new work: `businessrules/br06_expired_licence_block/ExpiredLicenceBlockRule.java`
-- **BR-07** the person who created a record cannot approve it: `businessrules/br07_maker_checker/MakerCheckerRule.java`
-
-Call the rule class from your service. Never copy its logic.
-
-## Your TODO list
-
-- [ ] `service/TransportPermitService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/TransportPermitService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/TransportPermitService.java` → `submit`: call BR-06 before the status changes. Send for approval. BR-06: the felling permit must be ACTIVE.
-- [ ] `service/TransportPermitService.java` → `approve`: call BR-07 before the status changes. Approve. BR-07: approver must not be the maker.
-- [ ] `service/TransportPermitService.java` → `reject`: Reject with a reason.
-- [ ] `service/TransportPermitService.java` → `cancel`: Cancel the permit.
-- [ ] `service/TransportPermitService.java` → `addTransportPermitLog`: check the parent status allows new logs.
-- [ ] Tests: add `src/test/java/lk/timbertrack/licence/fr08_transport_permit/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-08)` and `NotImplementedYetException`.
-
-## Folder layout
-
-```
-fr08_transport_permit/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/licence-permit/fr-08-transport-permit` works against your endpoints.
+- **BR-03** log traceability, **BR-04** transport permit: `businessrules/br04_transport_permit/TransportPermitRule.java`
+- **BR-06** expired permits block new work, **BR-07** maker-checker, **BR-09** adjust with a reason

@@ -45,6 +45,9 @@ import org.springframework.test.web.servlet.MvcResult;
 class ApplicationIntegrationTest {
 
     @Autowired
+    private lk.timbertrack.core.reference.ReferenceGenerator references;
+
+    @Autowired
     MockMvc mvc;
     @Autowired
     JdbcTemplate jdbc;
@@ -86,29 +89,29 @@ class ApplicationIntegrationTest {
     @Test
     void createListUpdateAndVersionConflict() throws Exception {
         String code = "T" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        JsonNode created = read(mvc.perform(post("/api/v1/master-data/species").with(user(maker)).with(csrf())
+        JsonNode created = read(mvc.perform(post("/api/v1/procurement/suppliers").with(user(maker)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"" + code + "\",\"commonName\":\"Test species\",\"densityKgM3\":600.5}"))
+                        .content("{\"supplierCode\":\"" + code + "\",\"name\":\"Test supplier\",\"paymentTermsDays\":30}"))
                 .andExpect(status().isCreated()).andReturn());
         long id = created.get("id").asLong();
         assertThat(created.get("version").asLong()).isZero();
-        assertThat(created.get("active").asBoolean()).isTrue();
+        assertThat(created.get("status").asText()).isEqualTo("PENDING");
 
-        mvc.perform(get("/api/v1/master-data/species").param("q", code.toLowerCase()).param("pageSize", "500").with(user(maker)))
+        mvc.perform(get("/api/v1/procurement/suppliers").param("q", code.toLowerCase()).param("pageSize", "500").with(user(maker)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.pageSize").value(100));
 
-        mvc.perform(put("/api/v1/master-data/species/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"localName\":\"Updated\",\"version\":0}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.commonName").value("Test species"));
+        mvc.perform(put("/api/v1/procurement/suppliers/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contactName\":\"Updated\",\"version\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.name").value("Test supplier"));
 
-        mvc.perform(put("/api/v1/master-data/species/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"localName\":\"Stale\",\"version\":0}"))
+        mvc.perform(put("/api/v1/procurement/suppliers/" + id).with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contactName\":\"Stale\",\"version\":0}"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
 
-        Integer audits = jdbc.queryForObject("SELECT count(*) FROM admin.audit_log WHERE entity_type = 'admin.species' AND entity_id = ?", Integer.class, id);
+        Integer audits = jdbc.queryForObject("SELECT count(*) FROM admin.audit_log WHERE entity_type = 'procurement.suppliers' AND entity_id = ?", Integer.class, id);
         assertThat(audits).isEqualTo(2);
     }
 
@@ -136,9 +139,9 @@ class ApplicationIntegrationTest {
         jdbc.update("DELETE FROM auth.user_roles WHERE user_id = ?", auditor.getId());
         jdbc.update("INSERT INTO auth.user_roles (user_id, role_id) SELECT ?, id FROM auth.roles WHERE code = 'AUDITOR'", auditor.getId());
         AppUserDetails readOnly = (AppUserDetails) userDetails.loadUserByUsername("auditor@test.local");
-        mvc.perform(get("/api/v1/master-data/species").with(user(readOnly))).andExpect(status().isOk());
-        mvc.perform(post("/api/v1/master-data/species").with(user(readOnly)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"NOPE\",\"commonName\":\"x\"}"))
+        mvc.perform(get("/api/v1/procurement/suppliers").with(user(readOnly))).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/procurement/suppliers").with(user(readOnly)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"supplierCode\":\"NOPE\",\"name\":\"x\"}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
@@ -146,48 +149,50 @@ class ApplicationIntegrationTest {
     void workflowAndMakerChecker() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 6);
         JsonNode licence = read(mvc.perform(post("/api/v1/licence-permit/licences").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"licenceNo\":\"LIC-" + suffix + "\",\"holderName\":\"Test Timber\",\"expiresOn\":\"2030-12-31\"}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("ACTIVE")).andReturn());
+                .content("{\"licenceNumber\":\"LIC-" + suffix + "\",\"licenceType\":\"TIMBER_DEALER\",\"issuingAuthority\":\"Forest Department\","
+                        + "\"issueDate\":\"2026-01-01\",\"expiryDate\":\"2030-12-31\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("active")).andReturn());
+        Long site = jdbc.queryForObject("INSERT INTO site.sites (site_code, name) VALUES (?, ?) RETURNING id", Long.class, "WF-" + suffix, "Site " + suffix);
+        jdbc.update("INSERT INTO site.lots (site_id, lot_no) VALUES (?, 'Lot 1')", site);
+        jdbc.update("INSERT INTO admin.species (code, common_name) VALUES (?, ?)", "WF" + suffix.toUpperCase(), "Teak " + suffix);
+        String today = lk.timbertrack.core.time.CompanyClock.today().toString();
         JsonNode permit = read(mvc.perform(post("/api/v1/licence-permit/felling-permits").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"permitNo\":\"FP-" + suffix + "\",\"licenceId\":" + licence.get("id").asLong() + ",\"totalQuotaM3\":120.5}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("DRAFT")).andReturn());
+                .content("{\"permitNo\":\"FP-" + suffix + "\",\"licenceNo\":\"LIC-" + suffix + "\",\"issuedBy\":\"Forest Department\","
+                        + "\"validFrom\":\"" + today + "\",\"validUntil\":\"2030-06-30\",\"site\":\"Site " + suffix + "\",\"lots\":[\"Lot 1\"],"
+                        + "\"species\":[\"Teak " + suffix + "\"],\"quotaType\":\"VOLUME\",\"quotaM3\":120.5,\"draft\":false}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING")).andReturn());
         String base = "/api/v1/licence-permit/felling-permits/" + permit.get("id").asLong();
 
-        mvc.perform(post(base + "/approve").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_STATUS"));
-        mvc.perform(post(base + "/submit").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
-        mvc.perform(post(base + "/approve").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":1}"))
+        mvc.perform(post(base + "/approve").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SELF_APPROVAL_NOT_ALLOWED"));
-        mvc.perform(post(base + "/approve").with(user(checker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"version\":1}"))
+        mvc.perform(post(base + "/approve").with(user(checker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE")).andExpect(jsonPath("$.approvedBy").value(checker.getId()));
-
-        mvc.perform(post(base + "/lots").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"areaHa\":12.5}"))
-                .andExpect(status().isCreated());
-        mvc.perform(get(base + "/lots").with(user(maker))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get(base).with(user(maker))).andExpect(status().isOk()).andExpect(jsonPath("$.lots.length()").value(1));
     }
 
     @Test
-    void referenceNumbersAreGenerated() throws Exception {
-        mvc.perform(post("/api/v1/felling/work-orders").with(user(maker)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"instructions\":\"Fell lot 3\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.woNo").value(org.hamcrest.Matchers.startsWith("WO-")))
-                .andExpect(jsonPath("$.status").value("PLANNED"))
-                .andExpect(jsonPath("$.issuedBy").value(maker.getId()));
+    void referenceNumbersAreGenerated() {
+        // PFX-yyyy-nnnnnn, one sequence per prefix and year, never repeated.
+        String year = String.valueOf(lk.timbertrack.core.time.CompanyClock.today().getYear());
+        String first = references.next("REFTEST");
+        String second = references.next("REFTEST");
+        assertThat(first).matches("REFTEST-" + year + "-\\d{6}");
+        assertThat(second).matches("REFTEST-" + year + "-\\d{6}").isNotEqualTo(first);
+        assertThat(Long.parseLong(second.substring(second.lastIndexOf('-') + 1)))
+                .isGreaterThan(Long.parseLong(first.substring(first.lastIndexOf('-') + 1)));
     }
 
     @Test
     void idempotencyKeyReplaysTheFirstResponse() throws Exception {
         String key = UUID.randomUUID().toString();
-        String body = "{\"code\":\"IDEM-" + key.substring(0, 6) + "\",\"commonName\":\"Once\"}";
-        JsonNode first = read(mvc.perform(post("/api/v1/master-data/species").header("Idempotency-Key", key).with(user(maker)).with(csrf())
+        String body = "{\"supplierCode\":\"IDEM-" + key.substring(0, 6) + "\",\"name\":\"Once\"}";
+        JsonNode first = read(mvc.perform(post("/api/v1/procurement/suppliers").header("Idempotency-Key", key).with(user(maker)).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated()).andReturn());
-        JsonNode second = read(mvc.perform(post("/api/v1/master-data/species").header("Idempotency-Key", key).with(user(maker)).with(csrf())
+        JsonNode second = read(mvc.perform(post("/api/v1/procurement/suppliers").header("Idempotency-Key", key).with(user(maker)).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated()).andReturn());
         assertThat(second.get("id").asLong()).isEqualTo(first.get("id").asLong());
-        mvc.perform(post("/api/v1/master-data/species").header("Idempotency-Key", key).with(user(maker)).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"OTHER\",\"commonName\":\"Other\"}"))
+        mvc.perform(post("/api/v1/procurement/suppliers").header("Idempotency-Key", key).with(user(maker)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"supplierCode\":\"OTHER\",\"name\":\"Other\"}"))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
     }
 
