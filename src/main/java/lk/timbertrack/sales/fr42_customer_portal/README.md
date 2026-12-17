@@ -7,59 +7,56 @@
 | Frontend folder | `src/modules/sales/fr-42-customer-portal` in timber-frontend |
 | Branch | `feature/fr-42-customer-portal` |
 | Owner (week plan) | D20 |
-| Permission area | `CUSTOMERS_SALES` |
+| Permission area | `CUSTOMERS_SALES` (staff side) |
 
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
+A customer signs in with a **CUSTOMER** user linked to their account by `auth.users.customer_id` (one per customer).
+They see their own orders and deliveries, invoices, payments, approved credit notes and cases, and can raise a
+complaint or return and reply on their cases. Staff invite, suspend and reactivate their access.
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/portal/account | signed-in customer | `PortalAccount`: `customer`, `orders`, `invoices`, `payments`, `creditNotes`, `cases` |
+| POST | /api/v1/portal/cases | signed-in customer | Raise a case: `type`, `invoiceId` (needed for a return), `category`, `description` (10+ characters) |
+| POST | /api/v1/portal/cases/{id}/messages | signed-in customer | Reply (`text`) on one of their own cases, not when closed |
+| GET | /api/v1/sales/portal-access | CUSTOMERS_SALES.READ | Customers with `portalAccess` (NONE, INVITED, ACTIVE, SUSPENDED) and `portalInvitedAt` |
+| POST | /api/v1/sales/portal-access/{code}/invite | CUSTOMERS_SALES.UPDATE | Send or resend the invite |
+| POST | /api/v1/sales/portal-access/{code}/suspend | CUSTOMERS_SALES.UPDATE | Stop access, with a `reason` |
+| POST | /api/v1/sales/portal-access/{code}/reactivate | CUSTOMERS_SALES.UPDATE | Restore access, with a `reason` |
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/sales/portal-access | CUSTOMERS_SALES.READ | 501 TODO | Customers and their portal access state. |
-| PUT | /api/v1/sales/portal-access/{customerId} | CUSTOMERS_SALES.UPDATE | 501 TODO | Grant or revoke portal access: create or deactivate a CUSTOMER user linked by users.customer_id. |
-| GET | /api/v1/portal/account | CUSTOMERS_SALES.AUTHENTICATED | 501 TODO | Portal home for the signed-in customer: orders, invoices, balance. Only rows where customer_id = the user's customer_id. |
-| GET | /api/v1/portal/cases | CUSTOMERS_SALES.AUTHENTICATED | 501 TODO | The signed-in customer's cases. |
-| POST | /api/v1/portal/cases | CUSTOMERS_SALES.AUTHENTICATED | 501 TODO | Customer raises a return or complaint (creates a sales.cases row, channel PORTAL). |
+## What the customer sees
 
-## Tables owned by this FR
+The same scoping as the frontend's `scopeLedger` (`CustomerPortalService.scope`):
 
-None. This FR reads tables owned by other FRs through their services or with read-only SQL (JdbcTemplate) in its own service.
+- only rows of their own customer; the request never names the customer, it comes from the signed-in user;
+- invoices that are not drafts (void ones stay, so both sides' records match);
+- payments without the staff name; only **approved** credit notes, without staff names or decision notes;
+- cases without the assignee and the inspection, the resolution only once approved, and only **external** messages.
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__reporting_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+A user who is not linked to a customer gets 403 `NOT_LINKED`; a suspended customer gets 403 `SUSPENDED`. The first
+visit after the invite turns INVITED into ACTIVE.
 
-## Business rules
+Portal cases go to the FR-41 register with channel PORTAL (`CaseService.createFromPortal`). A return names one of the
+customer's issued invoices (`INVOICE_REQUIRED`, `WRONG_INVOICE`) and has no items yet: the yard inspects what came
+back. The description is also the customer's first message.
 
-No business rule is owned by this FR.
+## Portal access (S-24.9)
 
-Call the rule class from your service. Never copy its logic.
+Sign-ins are made through user management (FR-02 `UserService`), so passwords, invites and sessions work as for staff:
 
-## Your TODO list
+- **Invite**: needs a contact e-mail (`NO_EMAIL`) that no other user has (`EMAIL_IN_USE`). The first invite creates the
+  CUSTOMER user and e-mails a 24-hour code to set the password; later ones e-mail a new code (`UserService.resendInvite`).
+  Access becomes INVITED (ACTIVE stays ACTIVE) and `portal_invited_at` is stamped. Not while suspended (`WRONG_STATUS`).
+- **Suspend**: reason of 10+ characters (`REASON_REQUIRED`); the user is deactivated, which ends their sessions.
+- **Reactivate**: from SUSPENDED only; the user is reactivated and access goes back to ACTIVE if they have signed in
+  before, else INVITED (or NONE when never invited).
 
-- [ ] `service/CustomerPortalService.java` → `listAccess` (now 501): Customers and their portal access state. Replace `JsonNode` with a DTO record.
-- [ ] `service/CustomerPortalService.java` → `setAccess` (now 501): Grant or revoke portal access: create or deactivate a CUSTOMER user linked by users.customer_id. Replace `JsonNode` with a DTO record.
-- [ ] `service/CustomerPortalService.java` → `account` (now 501): Portal home for the signed-in customer: orders, invoices, balance. Only rows where customer_id = the user's customer_id. Replace `JsonNode` with a DTO record.
-- [ ] `service/CustomerPortalService.java` → `myCases` (now 501): The signed-in customer's cases. Replace `JsonNode` with a DTO record.
-- [ ] `service/CustomerPortalService.java` → `raiseCase` (now 501): Customer raises a return or complaint (creates a sales.cases row, channel PORTAL). Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/sales/fr42_customer_portal/` tests for every endpoint you finish (see docs/08-testing.md).
+Every change is in the audit log with its reason (BR-09).
 
-Find every place quickly: search the package for `TODO(FR-42)` and `NotImplementedYetException`.
+## Tables
 
-## Folder layout
+`V2026_12_16_1400__fr42_customer_portal.sql` adds `sales.customers.portal_invited_at`, defaults `portal_access` to
+NONE with a check on its values, and makes `auth.users.customer_id` unique.
 
-```
-fr42_customer_portal/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/sales/fr-42-customer-portal` works against your endpoints.
+Tests: `src/test/java/lk/timbertrack/sales/fr42_customer_portal/CustomerPortalIntegrationTest.java`.
