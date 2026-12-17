@@ -17,6 +17,8 @@ public final class WorkerMapper {
                 e.getFullName(),
                 e.getTeamId(),
                 e.getRole(),
+                e.getCrew(),
+                e.getSite(),
                 e.getDailyRate(),
                 e.getOvertimeRate(),
                 e.getBankName(),
@@ -41,6 +43,12 @@ public final class WorkerMapper {
         }
         if (r.role() != null) {
             e.setRole(r.role());
+        }
+        if (r.crew() != null) {
+            e.setCrew(r.crew());
+        }
+        if (r.site() != null) {
+            e.setSite(r.site());
         }
         if (r.dailyRate() != null) {
             e.setDailyRate(r.dailyRate());
