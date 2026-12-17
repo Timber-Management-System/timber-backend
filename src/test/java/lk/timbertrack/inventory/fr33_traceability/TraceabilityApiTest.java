@@ -222,8 +222,8 @@ class TraceabilityApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].log.logNo").value(logNo));
 
-        // 5. BR-03 broken traceability link (work order without permit) -> 422
-        // TRACE_LINK_REQUIRED
+        // 5. BR-03 broken traceability link (work order without permit): still found, so an auditor can see it,
+        // but marked br03Compliant = false
         Long unpermittedWoId = jdbc.queryForObject("""
                 INSERT INTO felling.work_orders (wo_no, site_id, status)
                 VALUES (?, ?, 'COMPLETED') RETURNING id
@@ -239,7 +239,15 @@ class TraceabilityApiTest {
                 """, orphanLogNo, unpermittedFelledId, speciesId);
 
         mvc.perform(get("/api/v1/inventory/traceability/search").param("q", orphanLogNo).with(user(auditor)))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.code").value("TRACE_LINK_REQUIRED"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].log.logNo").value(orphanLogNo))
+                .andExpect(jsonPath("$.results[0].br03Compliant").value(false))
+                .andExpect(jsonPath("$.results[0].permit.permitNo").doesNotExist());
+
+        // 6. The permit number finds its logs too (the PERMIT search on the traceability page)
+        mvc.perform(get("/api/v1/inventory/traceability/search").param("q", "FP-" + suffix).with(user(auditor)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].log.logNo").value(logNo))
+                .andExpect(jsonPath("$.results[0].permit.permitNo").value("FP-" + suffix));
     }
 }
