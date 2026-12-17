@@ -15,14 +15,19 @@ import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.error.NotFoundException;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Allocation;
+import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Case;
+import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.CaseItem;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.CreditNote;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.CreditOverride;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Customer;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Delivery;
+import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Inspection;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Invoice;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Line;
+import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Message;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Order;
 import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Payment;
+import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Resolution;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -97,7 +102,7 @@ public class SalesLedgerService {
     private static final String CREDIT_NOTES = """
             SELECT cn.id, cn.credit_note_no, c.customer_code, cn.invoice_id, cn.case_id, cn.amount, cn.reason,
                    CASE cn.status WHEN 'APPROVED' THEN 'APPROVED' WHEN 'VOID' THEN 'REJECTED' ELSE 'PENDING' END AS status,
-                   ru.full_name AS requested_by, au.full_name AS decided_by, cn.created_at
+                   ru.full_name AS requested_by, au.full_name AS decided_by, cn.decision_note, cn.created_at
               FROM sales.credit_notes cn
               JOIN sales.invoices i ON i.id = cn.invoice_id
               JOIN sales.customers c ON c.id = i.customer_id
@@ -146,6 +151,61 @@ public class SalesLedgerService {
              ORDER BY co.created_at DESC, co.id DESC
             """;
 
+    private static final String CASES = """
+            SELECT k.id, k.case_no, k.type, c.customer_code, k.invoice_id, o.order_no, k.raised_at, k.due_by, k.channel, k.category,
+                   k.description, k.status, u.full_name AS assigned_to
+              FROM sales.cases k
+              JOIN sales.customers c ON c.id = k.customer_id
+              LEFT JOIN sales.sales_orders o ON o.id = k.order_id
+              LEFT JOIN auth.users u ON u.id = k.assigned_to
+             WHERE (CAST(:customer AS bigint) IS NULL OR k.customer_id = :customer)
+               AND (CAST(:caseId AS bigint) IS NULL OR k.id = :caseId)
+             ORDER BY k.raised_at DESC NULLS LAST, k.id DESC
+            """;
+
+    private static final String CASE_FILTER = """
+            (CAST(:customer AS bigint) IS NULL OR k.customer_id = :customer) AND (CAST(:caseId AS bigint) IS NULL OR k.id = :caseId)
+            """;
+
+    private static final String CASE_ITEMS = """
+            SELECT ci.case_id, COALESCE(ci.description, l.description, l.species_name, 'Item') AS description, ci.quantity_m3,
+                   COALESCE(ci.unit_price, l.unit_price, 0) AS unit_price
+              FROM sales.case_items ci
+              JOIN sales.cases k ON k.id = ci.case_id
+              LEFT JOIN sales.invoice_lines l ON l.id = ci.invoice_line_id
+             WHERE %s
+             ORDER BY ci.case_id, ci.id
+            """.formatted(CASE_FILTER);
+
+    private static final String CASE_INSPECTIONS = """
+            SELECT ci.case_id, ci.accepted_m3, ci.condition, ci.notes, u.full_name AS inspected_by, ci.inspected_at, ci.stock_movement_id
+              FROM sales.case_inspections ci
+              JOIN sales.cases k ON k.id = ci.case_id
+              LEFT JOIN auth.users u ON u.id = ci.inspected_by
+             WHERE %s
+            """.formatted(CASE_FILTER);
+
+    /** The latest resolution of each case. One proposed with nothing to approve is APPROVED by its proposer. */
+    private static final String CASE_RESOLUTIONS = """
+            SELECT DISTINCT ON (r.case_id) r.case_id, r.type, COALESCE(r.amount, 0) AS amount, r.credit_note_id, r.note, r.status,
+                   ru.full_name AS requested_by, COALESCE(au.full_name, CASE WHEN r.status = 'APPROVED' THEN ru.full_name END) AS decided_by
+              FROM sales.case_resolutions r
+              JOIN sales.cases k ON k.id = r.case_id
+              LEFT JOIN auth.users ru ON ru.id = r.created_by
+              LEFT JOIN auth.users au ON au.id = r.approved_by
+             WHERE %s
+             ORDER BY r.case_id, r.id DESC
+            """.formatted(CASE_FILTER);
+
+    private static final String CASE_MESSAGES = """
+            SELECT m.case_id, COALESCE(m.sent_at, m.created_at) AS at, u.full_name AS author, m.body, m.internal
+              FROM sales.case_messages m
+              JOIN sales.cases k ON k.id = m.case_id
+              LEFT JOIN auth.users u ON u.id = COALESCE(m.author_id, m.created_by)
+             WHERE %s
+             ORDER BY m.case_id, COALESCE(m.sent_at, m.created_at), m.id
+            """.formatted(CASE_FILTER);
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public SalesLedgerService(NamedParameterJdbcTemplate jdbc) {
@@ -163,7 +223,17 @@ public class SalesLedgerService {
     public SalesLedgerView ledger(Long customerId) {
         MapSqlParameterSource p = params(customerId);
         return new SalesLedgerView(jdbc.query(CUSTOMERS, p, this::customer), invoices(p), payments(p),
-                jdbc.query(CREDIT_NOTES, p, this::creditNote), orders(p), jdbc.query(OVERRIDES, p, this::override), List.of());
+                jdbc.query(CREDIT_NOTES, p, this::creditNote), orders(p), jdbc.query(OVERRIDES, p, this::override), cases(p));
+    }
+
+    /** One return or complaint as the ledger shows it (FR-41). */
+    @Transactional(readOnly = true)
+    public Case salesCase(long id) {
+        List<Case> found = cases(params(null).addValue("caseId", id));
+        if (found.isEmpty()) {
+            throw new NotFoundException("case", id);
+        }
+        return found.get(0);
     }
 
     /** One invoice as the ledger shows it. */
@@ -208,7 +278,8 @@ public class SalesLedgerService {
     }
 
     private static MapSqlParameterSource params(Long customerId) {
-        return new MapSqlParameterSource("customer", customerId).addValue("invoice", null).addValue("payment", null);
+        return new MapSqlParameterSource("customer", customerId).addValue("invoice", null).addValue("payment", null)
+                .addValue("caseId", null);
     }
 
     private List<Invoice> invoices(MapSqlParameterSource p) {
@@ -256,6 +327,38 @@ public class SalesLedgerService {
         });
     }
 
+    private List<Case> cases(MapSqlParameterSource p) {
+        Map<Long, List<CaseItem>> items = new LinkedHashMap<>();
+        jdbc.query(CASE_ITEMS, p, rs -> {
+            items.computeIfAbsent(rs.getLong("case_id"), k -> new ArrayList<>()).add(new CaseItem(rs.getString("description"),
+                    rs.getBigDecimal("quantity_m3"), rs.getBigDecimal("unit_price")));
+        });
+        Map<Long, Inspection> inspections = new LinkedHashMap<>();
+        jdbc.query(CASE_INSPECTIONS, p, rs -> {
+            inspections.put(rs.getLong("case_id"), new Inspection(amount(rs.getBigDecimal("accepted_m3")), rs.getString("condition"),
+                    rs.getString("notes"), rs.getString("inspected_by"), instant(rs, "inspected_at"), idText(rs, "stock_movement_id")));
+        });
+        Map<Long, Resolution> resolutions = new LinkedHashMap<>();
+        jdbc.query(CASE_RESOLUTIONS, p, rs -> {
+            resolutions.put(rs.getLong("case_id"), new Resolution(rs.getString("type"), rs.getBigDecimal("amount"),
+                    idText(rs, "credit_note_id"), rs.getString("note"), rs.getString("requested_by"), rs.getString("status"),
+                    rs.getString("decided_by")));
+        });
+        Map<Long, List<Message>> messages = new LinkedHashMap<>();
+        jdbc.query(CASE_MESSAGES, p, rs -> {
+            messages.computeIfAbsent(rs.getLong("case_id"), k -> new ArrayList<>()).add(new Message(instant(rs, "at"),
+                    rs.getString("author"), rs.getString("body"), !rs.getBoolean("internal")));
+        });
+        return jdbc.query(CASES, p, (rs, n) -> {
+            long id = rs.getLong("id");
+            return new Case(String.valueOf(id), rs.getString("case_no"), rs.getString("type"), rs.getString("customer_code"),
+                    idText(rs, "invoice_id"), rs.getString("order_no"), instant(rs, "raised_at"), date(rs, "due_by"),
+                    rs.getString("channel"), rs.getString("category"), rs.getString("description"), items.getOrDefault(id, List.of()),
+                    rs.getString("status"), rs.getString("assigned_to"), inspections.get(id), resolutions.get(id),
+                    messages.getOrDefault(id, List.of()));
+        });
+    }
+
     private Customer customer(ResultSet rs, int n) throws SQLException {
         return new Customer(rs.getString("customer_code"), rs.getString("name"), rs.getString("type"), rs.getBigDecimal("credit_limit"),
                 rs.getInt("terms"), rs.getBoolean("on_hold"), rs.getString("hold_reason"), rs.getString("contact_name"),
@@ -265,7 +368,8 @@ public class SalesLedgerService {
     private CreditNote creditNote(ResultSet rs, int n) throws SQLException {
         return new CreditNote(String.valueOf(rs.getLong("id")), rs.getString("credit_note_no"), rs.getString("customer_code"),
                 idText(rs, "invoice_id"), idText(rs, "case_id"), rs.getBigDecimal("amount"), rs.getString("reason"),
-                rs.getString("status"), rs.getString("requested_by"), rs.getString("decided_by"), null, instant(rs, "created_at"));
+                rs.getString("status"), rs.getString("requested_by"), rs.getString("decided_by"), rs.getString("decision_note"),
+                instant(rs, "created_at"));
     }
 
     private CreditOverride override(ResultSet rs, int n) throws SQLException {
