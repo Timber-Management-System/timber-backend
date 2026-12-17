@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import lk.timbertrack.businessrules.BusinessRuleViolation;
 import lk.timbertrack.businessrules.br03_log_traceability.LogTraceabilityRule;
 import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.error.PlatformErrorCode;
@@ -82,6 +83,7 @@ public class TraceabilityService {
                        fp.status            AS permit_status,
                        fp.valid_from        AS permit_valid_from,
                        fp.expires_on        AS permit_valid_until,
+                       fp.issuing_officer   AS permit_issuing_officer,
 
                        st.id                AS tree_id,
                        st.tag_no            AS tag_no,
@@ -91,6 +93,12 @@ public class TraceabilityService {
                        site.site_code       AS site_code,
                        site.name            AS site_name,
                        sp.common_name       AS species_name,
+                       sp.scientific_name   AS scientific_name,
+                       st.girth_cm          AS tree_girth_cm,
+                       st.height_m          AS tree_height_m,
+                       st.latitude          AS tree_latitude,
+                       st.longitude         AS tree_longitude,
+                       st.surveyed_on       AS tree_surveyed_on,
 
                        tr.id                AS trip_id,
                        tr.trip_no           AS trip_no,
@@ -99,6 +107,7 @@ public class TraceabilityService {
                        tr.departed_at       AS trip_departed_at,
                        tr.arrived_at        AS trip_arrived_at,
                        tr.status            AS trip_status,
+                       tp.permit_no         AS transport_permit_no,
 
                        lr.id                AS receipt_id,
                        lr.receipt_no        AS receipt_no,
@@ -151,6 +160,7 @@ public class TraceabilityService {
                   LEFT JOIN admin.species sp                  ON sp.id = COALESCE(l.species_id, ft.species_id, st.species_id)
                   LEFT JOIN transport.trip_logs tl            ON tl.log_id = l.id
                   LEFT JOIN transport.trips tr                ON tr.id = tl.trip_id
+                  LEFT JOIN licence.transport_permits tp      ON tp.id = tr.transport_permit_id
                   LEFT JOIN transport.vehicles veh            ON veh.id = tr.vehicle_id
                   LEFT JOIN transport.drivers drv             ON drv.id = tr.driver_id
                   LEFT JOIN sawmill.log_receipt_lines lrl     ON lrl.log_id = l.id
@@ -170,6 +180,8 @@ public class TraceabilityService {
                     OR lower(COALESCE(outp.batch_no, '')) LIKE ?
                     OR lower(COALESCE(si.batch_no, '')) LIKE ?
                     OR lower(COALESCE(inv.invoice_no, '')) LIKE ?
+                    OR lower(COALESCE(fp.permit_no, '')) LIKE ?
+                    OR lower(COALESCE(st.tag_no, '')) LIKE ?
                  ORDER BY l.id DESC, inv.id DESC NULLS LAST, disp.id DESC NULLS LAST, outp.id DESC NULLS LAST
                  LIMIT 50
                 """;
@@ -177,6 +189,8 @@ public class TraceabilityService {
         List<CustodyChain> results = jdbc.query(
                 sql,
                 (rs, rowNum) -> mapChain(rs),
+                likePattern,
+                likePattern,
                 likePattern,
                 likePattern,
                 likePattern,
@@ -190,15 +204,22 @@ public class TraceabilityService {
         Long felledTreeId = rs.getObject("felled_tree_id", Long.class);
         Long permitId = rs.getObject("permit_id", Long.class);
 
-        // BR-03: validate that every log links back to a felled tree and its felling permit
-        LogTraceabilityRule.check(felledTreeId, permitId);
+        // BR-03: every log must link back to a felled tree and its felling permit. A broken chain is still shown
+        // (an auditor needs to see it), marked br03Compliant = false, so one bad log never hides the other matches.
+        boolean br03Compliant = true;
+        try {
+            LogTraceabilityRule.check(felledTreeId, permitId);
+        } catch (BusinessRuleViolation e) {
+            br03Compliant = false;
+        }
 
         PermitNode permit = new PermitNode(
                 permitId,
                 rs.getString("permit_no"),
                 rs.getString("permit_status"),
                 toLocalDate(rs.getDate("permit_valid_from")),
-                toLocalDate(rs.getDate("permit_valid_until")));
+                toLocalDate(rs.getDate("permit_valid_until")),
+                rs.getString("permit_issuing_officer"));
 
         Long treeId = rs.getObject("tree_id", Long.class);
         TreeNode tree = treeId == null ? null : new TreeNode(
@@ -209,7 +230,13 @@ public class TraceabilityService {
                 rs.getObject("site_id", Long.class),
                 rs.getString("site_code"),
                 rs.getString("site_name"),
-                rs.getString("species_name"));
+                rs.getString("species_name"),
+                rs.getString("scientific_name"),
+                rs.getBigDecimal("tree_girth_cm"),
+                rs.getBigDecimal("tree_height_m"),
+                rs.getBigDecimal("tree_latitude"),
+                rs.getBigDecimal("tree_longitude"),
+                toLocalDate(rs.getDate("tree_surveyed_on")));
 
         FelledTreeNode felledTree = new FelledTreeNode(
                 felledTreeId,
@@ -236,7 +263,8 @@ public class TraceabilityService {
                 rs.getString("driver_name"),
                 toInstant(rs.getTimestamp("trip_departed_at")),
                 toInstant(rs.getTimestamp("trip_arrived_at")),
-                rs.getString("trip_status"));
+                rs.getString("trip_status"),
+                rs.getString("transport_permit_no"));
 
         Long receiptId = rs.getObject("receipt_id", Long.class);
         ReceiptNode receipt = receiptId == null ? null : new ReceiptNode(
@@ -292,7 +320,7 @@ public class TraceabilityService {
                 rs.getString("invoice_status"));
 
         return new CustodyChain(
-                true,
+                br03Compliant,
                 permit,
                 tree,
                 felledTree,

@@ -34,7 +34,8 @@ public record TraceabilitySearchResponse(
             String permitNo,
             String status,
             LocalDate validFrom,
-            LocalDate validUntil) {
+            LocalDate validUntil,
+            String issuingOfficer) {
     }
 
     public record TreeNode(
@@ -45,7 +46,13 @@ public record TraceabilitySearchResponse(
             Long siteId,
             String siteCode,
             String siteName,
-            String speciesName) {
+            String speciesName,
+            String scientificName,
+            BigDecimal girthCm,
+            BigDecimal heightM,
+            BigDecimal latitude,
+            BigDecimal longitude,
+            LocalDate surveyedOn) {
     }
 
     public record FelledTreeNode(
@@ -74,7 +81,8 @@ public record TraceabilitySearchResponse(
             String driverName,
             Instant departedAt,
             Instant arrivedAt,
-            String status) {
+            String status,
+            String transportPermitNo) {
     }
 
     public record ReceiptNode(
