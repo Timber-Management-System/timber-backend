@@ -196,10 +196,10 @@ class ApplicationIntegrationTest {
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
     }
 
-    @Test
-    void notBuiltYetEndpointsAnswer501() throws Exception {
+  @Test
+    void traceabilityEndpointIsImplementedAndValidatesQuery() throws Exception {
         mvc.perform(get("/api/v1/inventory/traceability/search").with(user(maker)))
-                .andExpect(status().isNotImplemented()).andExpect(jsonPath("$.code").value("NOT_IMPLEMENTED"));
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
     @Test

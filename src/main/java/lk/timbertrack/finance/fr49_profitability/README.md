@@ -9,57 +9,48 @@
 | Owner (week plan) | D22 |
 | Permission area | `INVOICES_PAYMENTS` |
 
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
+Revenue, cost and margin of every issued invoice line, which the screen groups by site, product or customer and by
+period. Lines under the margin target are amber, under the floor red. Built on FR-39 invoices (stacked on
+`feature/fr-39-invoicing-payments`).
+
+```
+revenue = quantity × unit price − the line's share of approved credit notes before VAT
+          (share = line value ÷ invoice subtotal; credit before VAT = credit ÷ (1 + VAT %))
+cost    = quantity × approved cost per m³ of each part: TIMBER, FELLING, TRANSPORT, SAWMILL, OVERHEAD
+margin% = (revenue − cost) ÷ revenue
+```
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+"Margin readers" = INVOICES_PAYMENTS CREATE or APPROVE, CUSTOMERS_SALES APPROVE (management, owner) or the Auditor role,
+as the frontend's ProfitabilityPage. Margins are commercially sensitive.
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/finance/profitability/margin-settings | INVOICES_PAYMENTS.READ | Works | List finance.margin_settings (paging, filters, sort, q) |
-| GET | /api/v1/finance/profitability/margin-settings/{id} | INVOICES_PAYMENTS.READ | Works | Get one row |
-| POST | /api/v1/finance/profitability/margin-settings | INVOICES_PAYMENTS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/finance/profitability/margin-settings/{id} | INVOICES_PAYMENTS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| GET | /api/v1/finance/profitability | INVOICES_PAYMENTS.READ | 501 TODO | Revenue, cost and margin % by customer, species, product and period; flag rows under warning_margin_pct. |
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/finance/profitability | margin readers | `{ lines, rates, settings }`: lines of the last 2 years, the cost rates in force today, `targetPct` and `floorPct` |
+| GET | /api/v1/finance/profitability/margin-settings, /{id} | INVOICES_PAYMENTS.READ | Margin settings history |
+| POST | /api/v1/finance/profitability/margin-settings | INVOICES_PAYMENTS.CREATE | New `targetMarginPct`, `warningMarginPct` (the floor), `effectiveFrom` |
+| PUT | /api/v1/finance/profitability/margin-settings/{id} | INVOICES_PAYMENTS.UPDATE | Change one (with `version`) |
 
-## Tables owned by this FR
+The settings in force are the latest with `effectiveFrom` on or before today (20 % / 10 % if none). Both are 0–100 and
+the floor is not above the target (`VALIDATION_FAILED`).
 
-| Table | Entity | File |
-| --- | --- | --- |
-| `finance.margin_settings` | `MarginSetting` | `domain/MarginSetting.java` |
+## Where the numbers come from
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__finance_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+- **Revenue:** `sales.invoices` with status ISSUED and their lines (FR-39), approved `sales.credit_notes` (FR-41).
+- **Cost:** FR-46's `finance.cost_rates`, rows with `status = 'APPROVED'` and `rate_type` one of the part names above,
+  `value` in LKR per m³. The rate in force on the invoice date is used; a part without one counts as 0. The rates are
+  company-wide (the response shows them with site and species `*`). When FR-46 adds rates per site or species, extend
+  `ProfitabilityService.partsOn`.
+- **Site (FR-33 traceability):** from the dispatched stock of the invoice (its dispatch, or the order's dispatches):
+  the log the stock item came from, or the main log of the sawmill order that produced it → felled tree → work order →
+  site. A line that can't be traced shows `Not traced`.
 
-## Business rules
+All read-only SQL; this FR owns only `finance.margin_settings`.
 
-No business rule is owned by this FR.
+## Tables
 
-Call the rule class from your service. Never copy its logic.
+`V2026_12_17_1000__fr49_profitability.sql`: checks on `finance.margin_settings` (0–100, floor ≤ target, start date
+required) and an index on `effective_from`.
 
-## Your TODO list
-
-- [ ] `service/MarginSettingService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/MarginSettingService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/ProfitabilityExtrasService.java` → `profitability` (now 501): Revenue, cost and margin % by customer, species, product and period; flag rows under warning_margin_pct. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/finance/fr49_profitability/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-49)` and `NotImplementedYetException`.
-
-## Folder layout
-
-```
-fr49_profitability/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/finance/fr-49-profitability` works against your endpoints.
+Tests: `src/test/java/lk/timbertrack/finance/fr49_profitability/ProfitabilityIntegrationTest.java`.

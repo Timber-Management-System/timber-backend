@@ -15,10 +15,10 @@ import lk.timbertrack.core.web.OnUpdate;
  * Server-filled fields (status, approvals, totals, audit columns) are not accepted here.
  */
 public record LabourRecordRequest(
-        Long workOrderId,
-        Long workerId,
-        LocalDate workDate,
-        @Digits(integer = 3, fraction = 2) @PositiveOrZero BigDecimal hours,
+        @NotNull(groups = OnCreate.class) Long workOrderId,
+        @NotNull(groups = OnCreate.class) Long workerId,
+        @NotNull(groups = OnCreate.class) LocalDate workDate,
+        @NotNull(groups = OnCreate.class) @Digits(integer = 3, fraction = 2) @PositiveOrZero BigDecimal hours,
         @Digits(integer = 3, fraction = 2) @PositiveOrZero BigDecimal overtimeHours,
         @Size(max = 255) String task,
         @NotNull(groups = OnUpdate.class) Long version) {

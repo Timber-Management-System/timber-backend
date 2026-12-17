@@ -8,6 +8,7 @@ import lk.timbertrack.felling.fr18_equipment_safety.api.dto.EquipmentUsageRespon
 import lk.timbertrack.felling.fr18_equipment_safety.domain.EquipmentUsage;
 import lk.timbertrack.felling.fr18_equipment_safety.repository.EquipmentUsageRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * FR-18 Equipment, labour and safety: business logic for felling.equipment_usage.
@@ -21,9 +22,11 @@ public class EquipmentUsageService extends CrudService<EquipmentUsage, Equipment
     private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "workOrderId", "equipment", "hours", "fuelLitres", "usedOn");
     private static final Set<String> SEARCH = Set.of("equipment");
 
-    public EquipmentUsageService(EquipmentUsageRepository repository, AuditService audit) {
-        super(repository, audit);
+    private final FieldRecordChecks checks;
 
+    public EquipmentUsageService(EquipmentUsageRepository repository, AuditService audit, FieldRecordChecks checks) {
+        super(repository, audit);
+        this.checks = checks;
     }
 
     @Override
@@ -68,12 +71,32 @@ public class EquipmentUsageService extends CrudService<EquipmentUsage, Equipment
 
     @Override
     protected void beforeCreate(EquipmentUsage e, EquipmentUsageRequest r) {
-        // TODO(FR-18): add business checks for a new row here (see README.md in this folder).
+        checks.requireOpenWorkOrder(e.getWorkOrderId());
+        checks.requireWithinEntryDeadline(e.getUsedOn());                                        // BR-10
+        FieldRecordChecks.requireHoursInDay(e.getHours(), null, "hours");
+    }
+
+    /**
+     * Equipment usage has no status of its own: it follows its work order. A record on a completed or cancelled
+     * work order is locked, and a changed date is checked against BR-10 again.
+     */
+    @Override
+    @Transactional
+    public EquipmentUsageResponse update(Long id, EquipmentUsageRequest request) {
+        EquipmentUsage current = load(id);
+        checks.requireOpenWorkOrder(current.getWorkOrderId());
+        if (request.usedOn() != null && !request.usedOn().equals(current.getUsedOn())) {
+            checks.requireWithinEntryDeadline(request.usedOn());                                 // BR-10
+        }
+        return super.update(id, request);
     }
 
     @Override
     protected void beforeUpdate(EquipmentUsage e, EquipmentUsageRequest r) {
-        // TODO(FR-18): block changes that the current status does not allow (for example after approval).
+        if (r.workOrderId() != null) {
+            checks.requireOpenWorkOrder(e.getWorkOrderId());
+        }
+        FieldRecordChecks.requireHoursInDay(e.getHours(), null, "hours");
     }
 
 
