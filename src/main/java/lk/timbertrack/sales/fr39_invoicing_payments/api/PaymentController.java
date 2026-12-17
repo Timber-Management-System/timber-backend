@@ -1,40 +1,31 @@
 package lk.timbertrack.sales.fr39_invoicing_payments.api;
 
+import static lk.timbertrack.sales.fr39_invoicing_payments.service.SalesAccess.of;
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.util.List;
-import java.util.Map;
 import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
 import lk.timbertrack.core.security.RequirePermission;
-import lk.timbertrack.core.web.ActionRequest;
 import lk.timbertrack.core.web.ApiPaths;
-import lk.timbertrack.core.web.OnCreate;
-import lk.timbertrack.core.web.OnUpdate;
-import lk.timbertrack.core.web.PageQuery;
-import lk.timbertrack.core.web.PageResponse;
-import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.PaymentAllocationRequest;
-import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.PaymentAllocationResponse;
-import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.PaymentRequest;
-import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.PaymentResponse;
+import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.PaymentInput;
+import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView.Payment;
 import lk.timbertrack.sales.fr39_invoicing_payments.service.PaymentService;
-import org.springdoc.core.annotations.ParameterObject;
+import lk.timbertrack.sales.fr39_invoicing_payments.service.SalesAccess;
+import lk.timbertrack.sales.fr39_invoicing_payments.service.SalesLedgerService;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * FR-39 Invoicing and payments: REST endpoints for sales.payments.
- * Controllers only translate HTTP to service calls. No business logic and no repositories here.
- * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
+ * FR-39 payments (receipts). Recorded by sales officers or accountants (CREATE on either area); clearing or bouncing a
+ * cheque needs INVOICES_PAYMENTS:UPDATE. Never deleted (BR-09).
  */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/sales/payments")
@@ -42,66 +33,40 @@ import org.springframework.web.bind.annotation.RestController;
 public class PaymentController {
 
     private final PaymentService service;
+    private final SalesLedgerService ledger;
 
-    public PaymentController(PaymentService service) {
+    public PaymentController(PaymentService service, SalesLedgerService ledger) {
         this.service = service;
-    }
-
-    @GetMapping
-    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.READ)
-    @Operation(summary = "List payments", description = "1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
-    public PageResponse<PaymentResponse> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
-        return service.list(page, params);
+        this.ledger = ledger;
     }
 
     @GetMapping("/{id}")
-    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.READ)
-    @Operation(summary = "Get one payment")
-    public PaymentResponse get(@PathVariable Long id) {
-        return service.get(id);
+    @Operation(summary = "One payment (receipt)", description = "Needs INVOICES_PAYMENTS:READ or CUSTOMERS_SALES:READ.")
+    public Payment get(@PathVariable long id) {
+        SalesAccess.requireAny(of(Area.INVOICES_PAYMENTS, Action.READ), of(Area.CUSTOMERS_SALES, Action.READ));
+        return ledger.payment(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.CREATE)
-    @Operation(summary = "Create a payment", description = "Send an Idempotency-Key header (UUID) so a retried request does not create a second row.")
-    public PaymentResponse create(@Validated(OnCreate.class) @RequestBody PaymentRequest request) {
-        return service.create(request);
-    }
-
-    @PutMapping("/{id}")
-    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.UPDATE)
-    @Operation(summary = "Update a payment", description = "Only non-null fields change. version must match (409 VERSION_CONFLICT if someone saved first).")
-    public PaymentResponse update(@PathVariable Long id, @Validated(OnUpdate.class) @RequestBody PaymentRequest request) {
-        return service.update(id, request);
+    @Operation(summary = "Record a payment", description = "Allocated to the customer's issued invoices, never more than each still owes. "
+            + "Cheques wait for clearance; anything but cash needs a reference.")
+    public Payment record(@Validated @RequestBody PaymentInput input) {
+        SalesAccess.requireAny(of(Area.INVOICES_PAYMENTS, Action.CREATE), of(Area.CUSTOMERS_SALES, Action.CREATE));
+        return service.record(input);
     }
 
     @PostMapping("/{id}/clear")
-    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.APPROVE)
-    @Operation(summary = "Mark the payment cleared by the bank")
-    public PaymentResponse clear(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.clear(id, body);
+    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.UPDATE)
+    @Operation(summary = "Cheque cleared (PENDING_CLEARANCE → CLEARED)")
+    public Payment clear(@PathVariable long id) {
+        return service.clear(id);
     }
 
     @PostMapping("/{id}/bounce")
-    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.APPROVE)
-    @Operation(summary = "Mark bounced and reverse its allocations")
-    public PaymentResponse bounce(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.bounce(id, body);
-    }
-
-    @GetMapping("/{id}/allocations")
-    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.READ)
-    @Operation(summary = "List the allocations of one payment")
-    public List<PaymentAllocationResponse> listAllocations(@PathVariable Long id) {
-        return service.listAllocations(id);
-    }
-
-    @PostMapping("/{id}/allocations")
-    @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.UPDATE)
-    @Operation(summary = "Add a row to the allocations of one payment")
-    public PaymentAllocationResponse addPaymentAllocation(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody PaymentAllocationRequest request) {
-        return service.addPaymentAllocation(id, request);
+    @Operation(summary = "Cheque bounced (PENDING_CLEARANCE → BOUNCED)", description = "The invoices stay open.")
+    public Payment bounce(@PathVariable long id) {
+        return service.bounce(id);
     }
 }
