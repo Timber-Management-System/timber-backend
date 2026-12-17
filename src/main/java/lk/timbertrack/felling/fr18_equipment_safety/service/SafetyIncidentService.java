@@ -2,9 +2,12 @@ package lk.timbertrack.felling.fr18_equipment_safety.service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.core.security.CurrentUser;
 import lk.timbertrack.core.web.ActionRequest;
@@ -31,13 +34,19 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
     private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "incidentNo", "workOrderId", "occurredAt", "type", "severity", "description", "injuredCount", "status", "reportedBy");
     private static final Set<String> SEARCH = Set.of("incidentNo", "type");
 
+    /** Statuses in which the incident itself can no longer be edited. */
+    private static final Set<String> LOCKED = Set.of("RESOLVED", "CLOSED");
+
     private final ReferenceGenerator references;
     private final SafetyIncidentEventRepository safetyIncidentEventRepository;
+    private final FieldRecordChecks checks;
 
-    public SafetyIncidentService(SafetyIncidentRepository repository, AuditService audit, ReferenceGenerator references, SafetyIncidentEventRepository safetyIncidentEventRepository) {
+    public SafetyIncidentService(SafetyIncidentRepository repository, AuditService audit, ReferenceGenerator references,
+            SafetyIncidentEventRepository safetyIncidentEventRepository, FieldRecordChecks checks) {
         super(repository, audit);
         this.references = references;
         this.safetyIncidentEventRepository = safetyIncidentEventRepository;
+        this.checks = checks;
     }
 
     @Override
@@ -82,7 +91,14 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
 
     @Override
     protected void beforeCreate(SafetyIncident e, SafetyIncidentRequest r) {
-        // TODO(FR-18): add business checks for a new row here (see README.md in this folder).
+        // An incident may be reported against any work order, also a completed one; BR-10 does not apply:
+        // a late safety report must never be refused.
+        if (e.getWorkOrderId() != null) {
+            checks.requireWorkOrder(e.getWorkOrderId());
+        }
+        if (e.getInjuredCount() == null) {
+            e.setInjuredCount(0);
+        }
         if (e.getIncidentNo() == null) {
             e.setIncidentNo(references.next("INC"));
         }
@@ -90,8 +106,19 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
     }
 
     @Override
+    protected void afterCreate(SafetyIncident e, SafetyIncidentRequest r) {
+        addHistory(e.getId(), "REPORTED", null);
+    }
+
+    @Override
     protected void beforeUpdate(SafetyIncident e, SafetyIncidentRequest r) {
-        // TODO(FR-18): block changes that the current status does not allow (for example after approval).
+        if (LOCKED.contains(e.getStatus())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS,
+                    "A " + e.getStatus().toLowerCase(Locale.ROOT) + " incident can't be changed any more");
+        }
+        if (r.workOrderId() != null) {
+            checks.requireWorkOrder(e.getWorkOrderId());
+        }
     }
 
     /**
@@ -100,28 +127,33 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
      */
     @Transactional
     public SafetyIncidentResponse investigate(Long id, ActionRequest body) {
-        // TODO(FR-18): add any extra checks this step needs.
-        return transition(id, body, "investigate", Set.of("REPORTED"), "UNDER_INVESTIGATION", false, e -> { });
+        SafetyIncidentResponse out = transition(id, body, "investigate", Set.of("REPORTED"), "UNDER_INVESTIGATION", false, e -> { });
+        addHistory(id, "INVESTIGATE", body.reason());
+        return out;
     }
 
     /**
-     * Corrective action is needed.
+     * Corrective action is needed. The reason says which action.
      * Status: UNDER_INVESTIGATION -> ACTION_REQUIRED.
      */
     @Transactional
     public SafetyIncidentResponse requireAction(Long id, ActionRequest body) {
-        // TODO(FR-18): add any extra checks this step needs.
-        return transition(id, body, "require-action", Set.of("UNDER_INVESTIGATION"), "ACTION_REQUIRED", false, e -> { });
+        requireReason(body);
+        SafetyIncidentResponse out = transition(id, body, "require-action", Set.of("UNDER_INVESTIGATION"), "ACTION_REQUIRED", false, e -> { });
+        addHistory(id, "REQUIRE_ACTION", body.reason());
+        return out;
     }
 
     /**
-     * Mark resolved.
+     * Mark resolved. The reason records how it was resolved.
      * Status: UNDER_INVESTIGATION / ACTION_REQUIRED -> RESOLVED.
      */
     @Transactional
     public SafetyIncidentResponse resolve(Long id, ActionRequest body) {
-        // TODO(FR-18): add any extra checks this step needs.
-        return transition(id, body, "resolve", Set.of("UNDER_INVESTIGATION", "ACTION_REQUIRED"), "RESOLVED", false, e -> { });
+        requireReason(body);
+        SafetyIncidentResponse out = transition(id, body, "resolve", Set.of("UNDER_INVESTIGATION", "ACTION_REQUIRED"), "RESOLVED", false, e -> { });
+        addHistory(id, "RESOLVE", body.reason());
+        return out;
     }
 
     /**
@@ -130,8 +162,20 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
      */
     @Transactional
     public SafetyIncidentResponse close(Long id, ActionRequest body) {
-        // TODO(FR-18): add any extra checks this step needs.
-        return transition(id, body, "close", Set.of("RESOLVED"), "CLOSED", false, e -> { });
+        SafetyIncidentResponse out = transition(id, body, "close", Set.of("RESOLVED"), "CLOSED", false, e -> { });
+        addHistory(id, "CLOSE", body.reason());
+        return out;
+    }
+
+    /** One history row for a status change, written in the same transaction as the change. */
+    private void addHistory(Long incidentId, String action, String note) {
+        SafetyIncidentEvent event = new SafetyIncidentEvent();
+        event.setIncidentId(incidentId);
+        event.setAction(action);
+        event.setNote(note);
+        event.setByUser(CurrentUser.idOrNull());
+        event.setAt(Instant.now());
+        safetyIncidentEventRepository.saveAndFlush(event);
     }
 
     /** felling.safety_incident_events rows under one safety_incidents row. */
@@ -144,8 +188,10 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
     /** Adds one felling.safety_incident_events row under a safety_incidents row. */
     @Transactional
     public SafetyIncidentEventResponse addSafetyIncidentEvent(Long id, SafetyIncidentEventRequest request) {
-        load(id);
-        // TODO(FR-18): check the parent's status allows new events and apply any business rule.
+        SafetyIncident incident = load(id);
+        if ("CLOSED".equals(incident.getStatus())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "A closed incident takes no new events");
+        }
         SafetyIncidentEvent child = new SafetyIncidentEvent();
         SafetyIncidentEventMapper.apply(request, child);
         child.setIncidentId(id);
