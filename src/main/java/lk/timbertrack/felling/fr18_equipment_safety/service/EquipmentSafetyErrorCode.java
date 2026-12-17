@@ -9,7 +9,9 @@ public enum EquipmentSafetyErrorCode implements ErrorCode {
     /** A completed or cancelled work order takes no new or changed labour / equipment records. */
     WORK_ORDER_CLOSED(409),
     /** Hours, dates or other values that don't fit (details.field). */
-    INVALID_INPUT(422);
+    INVALID_INPUT(422),
+    /** No worker has the employee number given as workerCode. */
+    UNKNOWN_WORKER(422);
 
     private final int httpStatus;
 
