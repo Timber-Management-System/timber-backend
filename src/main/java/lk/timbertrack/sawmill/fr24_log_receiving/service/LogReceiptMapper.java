@@ -20,6 +20,8 @@ public final class LogReceiptMapper {
                 e.getReceivedBy(),
                 e.getTotalLogs(),
                 e.getTotalM3(),
+                e.getLogsExpected(),
+                e.getLogsRejected(),
                 e.getStatus(),
                 e.getVersion(),
                 e.getCreatedAt(),
@@ -35,18 +37,6 @@ public final class LogReceiptMapper {
         }
         if (r.yardLocationId() != null) {
             e.setYardLocationId(r.yardLocationId());
-        }
-        if (r.receivedAt() != null) {
-            e.setReceivedAt(r.receivedAt());
-        }
-        if (r.receivedBy() != null) {
-            e.setReceivedBy(r.receivedBy());
-        }
-        if (r.totalLogs() != null) {
-            e.setTotalLogs(r.totalLogs());
-        }
-        if (r.totalM3() != null) {
-            e.setTotalM3(r.totalM3());
         }
     }
 }
