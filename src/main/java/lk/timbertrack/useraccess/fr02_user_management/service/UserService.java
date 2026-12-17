@@ -299,6 +299,17 @@ public class UserService extends CrudService<UserAccount, UserRequest, UserRespo
         audit.record("ADMIN_PASSWORD_RESET", auditName(), saved.getId(), null, details);
     }
 
+    /** FR-02.3 / FR-42: e-mails a new 24-hour invite code to set the password, for an active user (resend invite). */
+    @Transactional
+    public void resendInvite(Long id) {
+        UserAccount e = load(id);
+        if (!"ACTIVE".equals(e.getStatus())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Only an active user can be invited");
+        }
+        resets.issueAndSend(e, true, clientIp());
+        audit.record("INVITE_SENT", auditName(), e.getId(), null, null);
+    }
+
     /** FR-02.6: work still assigned to the user (read-only queries on other modules' tables). */
     @Transactional(readOnly = true)
     public List<OpenItemResponse> openItems(Long id) {
