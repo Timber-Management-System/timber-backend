@@ -1,8 +1,11 @@
 package lk.timbertrack.finance.fr49_profitability.service;
 
+import java.math.BigDecimal;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.finance.fr49_profitability.api.dto.MarginSettingRequest;
 import lk.timbertrack.finance.fr49_profitability.api.dto.MarginSettingResponse;
 import lk.timbertrack.finance.fr49_profitability.domain.MarginSetting;
@@ -68,12 +71,24 @@ public class MarginSettingService extends CrudService<MarginSetting, MarginSetti
 
     @Override
     protected void beforeCreate(MarginSetting e, MarginSettingRequest r) {
-        // TODO(FR-49): add business checks for a new row here (see README.md in this folder).
+        check(e);
     }
 
     @Override
     protected void beforeUpdate(MarginSetting e, MarginSettingRequest r) {
-        // TODO(FR-49): block changes that the current status does not allow (for example after approval).
+        check(e);
+    }
+
+    /** Target and floor between 0 and 100 %, the floor not above the target, and a start date. */
+    private static void check(MarginSetting e) {
+        BigDecimal target = e.getTargetMarginPct();
+        BigDecimal floor = e.getWarningMarginPct();
+        BigDecimal hundred = BigDecimal.valueOf(100);
+        if (target == null || floor == null || e.getEffectiveFrom() == null || target.signum() < 0 || floor.signum() < 0
+                || target.compareTo(hundred) > 0 || floor.compareTo(target) > 0) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED,
+                    "targetMarginPct and warningMarginPct must be 0-100 with the warning not above the target, and effectiveFrom is required");
+        }
     }
 
 
