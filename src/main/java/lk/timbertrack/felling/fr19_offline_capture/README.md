@@ -42,9 +42,40 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/OfflineCaptureExtrasService.java` → `reference` (now 501): Everything the phone needs offline: active permits, sites, lots, approved trees, species and volume settings. Replace `JsonNode` with a DTO record.
-- [ ] `service/OfflineCaptureExtrasService.java` → `sync` (now 501): Receive a batch of offline entries. Idempotent by client_uuid: a uuid already stored returns its stored result. Apply each entry with the normal FR-16/17 services and store SYNCED / FAILED / CONFLICT / QUOTA_HOLD. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/felling/fr19_offline_capture/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/OfflineCaptureExtrasService.java` → `reference` (now 501): Everything the phone needs offline: active permits, sites, lots, approved trees, species and volume settings. Replace `JsonNode` with a DTO record.
+- [x] `service/OfflineCaptureExtrasService.java` → `sync` (now 501): Receive a batch of offline entries. Idempotent by client_uuid: a uuid already stored returns its stored result. Apply each entry with the normal FR-16/17 services and store SYNCED / FAILED / CONFLICT / QUOTA_HOLD. Replace `JsonNode` with a DTO record.
+- [x] Tests: add `src/test/java/lk/timbertrack/felling/fr19_offline_capture/` tests for every endpoint you finish (see docs/08-testing.md).
+
+## How it works (as built)
+
+**GET /field-capture/reference** (`OfflineReferenceResponse`, optional `?siteId=`): permits that are `ACTIVE` and in date
+today, their `OPEN` lots (with site code and name), the `APPROVED` trees on those lots (`isProtected` from the tree or its
+species), active species with their allowed grades, the `APPROVED` volume settings in force today, `entryDeadlineDays`
+(BR-10, FR-58 setting) and the server time.
+
+**POST /field-capture/sync** (`SyncRequest` → `SyncResponse`, in `service/OfflineSyncService.java`): up to 200 entries,
+`entityType` `FELLED_TREE` (payload = the FR-16 `FelledTreeRequest`) or `LOG` (payload = the FR-17 `TimberLogRequest`;
+instead of `felledTreeId` it may carry `felledTreeClientUuid`, the `clientUuid` of a `FELLED_TREE` entry).
+
+1. A `clientUuid` that is already stored (and not `PENDING`) returns its stored result with `replayed: true`. It is never
+   applied twice. A `clientUuid` that belongs to another user returns `CONFLICT` and shows nothing of the other entry.
+2. A new entry is first stored as `PENDING` (the unique `client_uuid` stops two calls applying it at the same time).
+3. It is applied in its own transaction through `FelledTreeService.create` / `TimberLogService.create`, so the FR-16 /
+   FR-17 checks (BR-01, BR-03, BR-10) run exactly as online, and the payload is validated like the controller does.
+   The felled tree keeps the phone's `clientUuid`. On success the entry becomes `SYNCED` with `result_id`.
+4. Otherwise the entry stores `code: message` in `error` and becomes:
+
+| Outcome | Status |
+| --- | --- |
+| BR-01 `PERMIT_QUOTA_EXCEEDED` | `QUOTA_HOLD` |
+| `VERSION_CONFLICT`, `DATA_CONFLICT`, `INVALID_STATUS`, or a unique key clash (the tree was already felled) | `CONFLICT` (server data is never overwritten) |
+| The log's felled tree has not arrived yet (`PARENT_NOT_SYNCED`) | `PENDING`: send the log again later, it is tried again |
+| Anything else (validation, BR-10 ...) | `FAILED` |
+
+One failing entry never stops the others. Sync entries themselves are receipts: `PUT` on them is refused (`INVALID_STATUS`).
+
+**Depends on FR-16 and FR-17:** the quota (BR-01), traceability (BR-03) and deadline (BR-10) checks happen inside their
+services, so they reach the sync as soon as those FRs are done; FR-19 does not repeat them.
 
 Find every place quickly: search the package for `TODO(FR-19)` and `NotImplementedYetException`.
 
