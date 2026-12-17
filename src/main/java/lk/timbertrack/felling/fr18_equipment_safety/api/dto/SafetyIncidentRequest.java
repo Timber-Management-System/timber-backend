@@ -1,6 +1,8 @@
 package lk.timbertrack.felling.fr18_equipment_safety.api.dto;
 
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -14,10 +16,10 @@ import lk.timbertrack.core.web.OnUpdate;
  */
 public record SafetyIncidentRequest(
         Long workOrderId,
-        Instant occurredAt,
-        @Size(max = 64) String type,
-        @Size(max = 64) String severity,
-        @Size(max = 4000) String description,
+        @NotNull(groups = OnCreate.class) @PastOrPresent Instant occurredAt,
+        @NotBlank(groups = OnCreate.class) @Size(max = 64) String type,
+        @NotBlank(groups = OnCreate.class) @Size(max = 64) String severity,
+        @NotBlank(groups = OnCreate.class) @Size(max = 4000) String description,
         @PositiveOrZero Integer injuredCount,
         @NotNull(groups = OnUpdate.class) Long version) {
 }

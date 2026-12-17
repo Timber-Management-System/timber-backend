@@ -9,64 +9,80 @@
 | Owner (week plan) | Lead B - @Pasinduteshan7 |
 | Permission area | `REPORTS` |
 
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
-
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/reports/schedules | REPORTS.READ | Every schedule, last changed first (the frontend's `Schedule[]`). |
+| POST | /api/v1/reports/schedules | REPORTS.CREATE | Create (S-20.2). 201. |
+| PUT | /api/v1/reports/schedules/{id} | REPORTS.UPDATE | Change; the owner stays. |
+| POST | /api/v1/reports/schedules/{id}/pause | REPORTS.UPDATE | Pause. Schedules are never deleted, so their history stays (BR-09). |
+| POST | /api/v1/reports/schedules/{id}/resume | REPORTS.UPDATE | Resume; the next run is set from now. |
+| POST | /api/v1/reports/schedules/{id}/run | REPORTS.UPDATE | Run now or retry: render, e-mail, log. Returns the run. |
+| GET | /api/v1/reports/runs | REPORTS.READ | The delivery log, newest first, at most 200 (the frontend's `ExportRun[]`). |
+| GET | /api/v1/reports/runs/{id}/file | REPORTS.READ | Download the file a run produced. |
+| POST | /api/v1/reports/runs/{id}/share | REPORTS.UPDATE | A time-limited link to a delivered run's file: `{ days }` 1-30, default 7. 201 `{ id, token, path, expiresAt }`. |
+| GET | /api/v1/reports/shared/{token} | signed in | Open a share link: the file. 404 unknown, 410 `LINK_EXPIRED` once expired or revoked. |
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/reports/schedules | REPORTS.READ | Works | List reporting.report_schedules (paging, filters, sort, q) |
-| GET | /api/v1/reports/schedules/{id} | REPORTS.READ | Works | Get one row |
-| POST | /api/v1/reports/schedules | REPORTS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/reports/schedules/{id} | REPORTS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| GET | /api/v1/reports/runs | REPORTS.READ | Works | List reporting.report_runs (paging, filters, sort, q) |
-| GET | /api/v1/reports/runs/{id} | REPORTS.READ | Works | Get one row |
-| POST | /api/v1/reports/runs/{id}/share | REPORTS.UPDATE | 501 TODO | Create a time-limited share link (store only the SHA-256 of the token in shared_links). |
-| POST | /api/v1/reports/schedules/{id}/run-now | REPORTS.UPDATE | 501 TODO | Run a schedule immediately. |
+### Schedules (`service/ScheduleService.java`, the same checks as the frontend's `scheduleProblems()`)
+
+| Field | Rule | Error |
+| --- | --- | --- |
+| `name` | required, at most 120 characters | 422 `NAME_REQUIRED` |
+| `time` | `HH:mm`, Asia/Colombo | 422 `INVALID_TIME` |
+| `frequency`, `day` | DAILY (day ignored, 0); WEEKLY 1 = Monday ... 7; MONTHLY 1-28 | 422 `INVALID_DAY` |
+| `recipients` | addresses separated by commas, semicolons or spaces; stored unique and lower case; 1 to 10 | 422 `INVALID_EMAIL`, `RECIPIENT_REQUIRED`, `TOO_MANY_RECIPIENTS` |
+| `reportId` | a report of the frontend catalog | 422 `INVALID_REPORT` |
+| `format`, `coverage` | PDF, XLSX, CSV; PREVIOUS_DAY, PREVIOUS_WEEK, PREVIOUS_MONTH, SNAPSHOT | 400 `VALIDATION_FAILED` |
+
+Create, change, pause and resume are audited. `nextRunAt` is the first run on or after now (a run at this minute counts).
+
+### Runs (`service/ReportRunService.java`)
+
+1. A run row is written as RUNNING with the period it covers. SNAPSHOT is the run date. The others are the previous day, week (Monday to Sunday) or month.
+2. The report's `ReportRenderer` makes the file, in its own transaction.
+3. The file is kept on the run (`content`, `file_name`, `content_type`, `size_bytes`, `row_count`). `admin.files` only takes PDF and images.
+4. The file is e-mailed to the recipients as an attachment.
+5. The run ends DELIVERED or FAILED with an `error`:
+
+| Error | When |
+| --- | --- |
+| `NOT_AVAILABLE` | No renderer for the report yet. Never retried. |
+| `RENDER_FAILED` | The report threw. |
+| `MAILBOX_FULL` | The mail server answered 552, "mailbox full" or "quota". |
+| `MAIL_FAILED` | Any other mail error, or no mail server configured. |
+
+Renderers today:
+- `permit-utilization` (FR-50), `felling-production` (FR-51) and `traceability-audit` (FR-54), on their branches;
+- `expiry` (FR-07 documents, `service/ExpiryReportRenderer.java`).
+
+A report FR adds one by implementing `reporting/common/service/ReportRenderer` as a Spring bean. Until then its runs end NOT_AVAILABLE.
+
+### The job (`service/ReportScheduleJob.java`)
+
+Every 5 minutes (ShedLock, one server at a time):
+- runs every active schedule whose `next_run_at` has passed, as the Scheduler, then moves `next_run_at` to the next run strictly after now;
+- retries the Scheduler's failed runs from the last day, 10 minutes after they failed, up to 3 attempts in all (`attempts`).
+
+Each schedule runs in its own transaction, so one failure never stops the others. Off in tests (`timbertrack.jobs.enabled=false`); the test calls `runDue()`.
+
+### Share links
+
+- The token is 32 random bytes, shown once. Only its SHA-256 is stored in `reporting.shared_links`.
+- Opening the link counts the access (`access_count`). The share is audited (`SHARE`).
+- The link needs a signed-in user, because every `/api/**` path does (core SecurityConfig).
 
 ## Tables owned by this FR
 
-| Table | Entity | File |
-| --- | --- | --- |
-| `reporting.report_schedules` | `ReportSchedule` | `domain/ReportSchedule.java` |
-| `reporting.report_runs` | `ReportRun` | `domain/ReportRun.java` |
-| `reporting.shared_links` | `SharedLink` | `domain/SharedLink.java` |
+`reporting.report_schedules`, `reporting.report_runs`, `reporting.shared_links`.
+Migration `V2026_12_17_1200__fr55_export_scheduled.sql`:
+- adds `coverage`, and the run's format, recipients and file;
+- adds checks, marked NOT VALID so rows saved before this FR do not stop the migration.
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__reporting_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+## Tests
 
-## Business rules
-
-No business rule is owned by this FR.
-
-Call the rule class from your service. Never copy its logic.
-
-## Your TODO list
-
-- [ ] `service/ReportScheduleService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/ReportScheduleService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/ExportScheduledExtrasService.java` → `share` (now 501): Create a time-limited share link (store only the SHA-256 of the token in shared_links). Replace `JsonNode` with a DTO record.
-- [ ] `service/ExportScheduledExtrasService.java` → `runNow` (now 501): Run a schedule immediately. Replace `JsonNode` with a DTO record.
-- [ ] `service/ReportScheduleJob.java`: Every 5 minutes: find active report_schedules with next_run_at <= now, insert a QUEUED report_runs row, build the file, email the recipients, set DELIVERED or FAILED (retry up to 3 attempts), move next_run_at forward.
-- [ ] Tests: add `src/test/java/lk/timbertrack/reporting/fr55_export_scheduled/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-55)` and `NotImplementedYetException`.
-
-## Folder layout
-
-```
-fr55_export_scheduled/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers, scheduled job
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/reports/fr-55-export-scheduled` works against your endpoints.
+`src/test/java/lk/timbertrack/reporting/fr55_export_scheduled/ExportScheduledIntegrationTest.java`:
+- a schedule run, e-mailed, downloaded and shared; the share link expiring;
+- a full mailbox; a report not available yet; pause and resume;
+- the job running a due schedule and retrying a failed run;
+- every validation error, a change keeping the owner, and the roles without REPORTS create or update.
