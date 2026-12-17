@@ -47,13 +47,13 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/StockTakeService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/StockTakeService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/StockTakeService.java` → `submit`: Submit the counts.
-- [ ] `service/StockTakeService.java` → `approve`: call BR-07, BR-09 before the status changes. Approve: create a stock adjustment for each variance (BR-09). BR-07 maker-checker.
-- [ ] `service/StockTakeService.java` → `addStockTakeCount`: check the parent status allows new counts.
-- [ ] `service/StockTakeAlertsExtrasService.java` → `alerts` (now 501): Items below min_threshold_m3 and counts with a variance. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/inventory/fr32_stock_take_alerts/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/StockTakeService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/StockTakeService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/StockTakeService.java` → `submit`: Submit the counts.
+- [x] `service/StockTakeService.java` → `approve`: call BR-07, BR-09 before the status changes. Approve: create a stock adjustment for each variance (BR-09). BR-07 maker-checker.
+- [x] `service/StockTakeService.java` → `addStockTakeCount`: check the parent status allows new counts.
+- [x] `service/StockTakeAlertsExtrasService.java` → `alerts` (now 501): Items below min_threshold_m3 and counts with a variance. Replace `JsonNode` with a DTO record.
+- [x] Tests: add `src/test/java/lk/timbertrack/inventory/fr32_stock_take_alerts/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-32)` and `NotImplementedYetException`.
 
