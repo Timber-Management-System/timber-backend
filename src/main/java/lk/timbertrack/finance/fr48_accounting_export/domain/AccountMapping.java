@@ -7,7 +7,7 @@ import lk.timbertrack.core.persistence.BaseEntity;
 
 /**
  * Table finance.account_mappings (FR-48 Accounting export).
- * Columns match the Flyway migration in src/main/resources/db/migration. Change both together.
+ * Columns match the Flyway migrations in src/main/resources/db/migration. Change both together.
  * Base columns (id, version, created_*, updated_*) come from {@link BaseEntity}.
  */
 @Entity
@@ -25,6 +25,12 @@ public class AccountMapping extends BaseEntity {
 
     @Column(name = "description")
     private String description;
+
+    @Column(name = "active", nullable = false)
+    private Boolean active = Boolean.TRUE;
+
+    @Column(name = "adjustment_reason")
+    private String adjustmentReason;
 
     public Long getConfigId() {
         return configId;
@@ -56,5 +62,21 @@ public class AccountMapping extends BaseEntity {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public Boolean getActive() {
+        return active;
+    }
+
+    public void setActive(Boolean active) {
+        this.active = active;
+    }
+
+    public String getAdjustmentReason() {
+        return adjustmentReason;
+    }
+
+    public void setAdjustmentReason(String adjustmentReason) {
+        this.adjustmentReason = adjustmentReason;
     }
 }
