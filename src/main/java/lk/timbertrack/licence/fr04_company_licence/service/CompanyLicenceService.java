@@ -131,30 +131,66 @@ public class CompanyLicenceService {
         return get(id);
     }
 
-    /** FR-04.3: a correction needs a reason; old and new values are kept (BR-09). */
+    /**
+     * FR-04.3: a correction needs a reason; old and new values are kept (BR-09).
+     */
     @Transactional
     public LicenceView correct(Long id, LicenceInput in) {
+
         requireReason(in.reason());
+
         LicenceView before = loadBase(id);
+
+        // Validate the version supplied by the client
         if (in.version() != null && in.version() != before.version()) {
-            throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This licence was changed by someone else. Reload it and try again.");
+            throw new ApiException(
+                    PlatformErrorCode.VERSION_CONFLICT,
+                    "This licence was changed by someone else. Reload it and try again.");
         }
+
         checkDates(in.issueDate(), in.expiryDate());
         checkUnique(in.licenceNumber(), id);
+
         List<LicenceView.FieldChange> changes = diff(before, in);
+
         if (changes.isEmpty()) {
-            throw new ApiException(LicenceErrorCode.NO_CHANGES, "Nothing was changed");
+            throw new ApiException(
+                    LicenceErrorCode.NO_CHANGES,
+                    "Nothing was changed");
         }
-        jdbc.update("""
+
+        // Atomically validate the version and update the licence
+        int updated = jdbc.update("""
                 UPDATE licence.company_licences
-                   SET licence_no = :no, licence_type = :type, issuing_authority = :authority, issued_on = :issued, expires_on = :expires,
-                       notes = :notes, updated_at = now(), updated_by = :me, version = version + 1
+                   SET licence_no = :no,
+                       licence_type = :type,
+                       issuing_authority = :authority,
+                       issued_on = :issued,
+                       expires_on = :expires,
+                       notes = :notes,
+                       updated_at = now(),
+                       updated_by = :me,
+                       version = version + 1
                  WHERE id = :id
-                """, params(in).addValue("me", CurrentUser.idOrNull()).addValue("id", id));
+                   AND version = :expectedVersion
+                """,
+                params(in)
+                        .addValue("me", CurrentUser.idOrNull())
+                        .addValue("id", id)
+                        .addValue("expectedVersion", before.version()));
+
+        // Reject concurrent modifications
+        if (updated == 0) {
+            throw new ApiException(
+                    PlatformErrorCode.VERSION_CONFLICT,
+                    "This licence was changed by someone else. Reload it and try again.");
+        }
+
+        // Record history only after a successful update
         record("CORRECT", id, in.reason().trim(), changes, null);
+
         return get(id);
     }
-
     /** FR-04.4: a new period that ends after the current one; the old period stays in the history. */
     @Transactional
     public LicenceView renew(Long id, RenewRequest in) {
