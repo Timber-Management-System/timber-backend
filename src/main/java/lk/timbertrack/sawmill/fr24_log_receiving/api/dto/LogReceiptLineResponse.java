@@ -13,6 +13,8 @@ public record LogReceiptLineResponse(
         BigDecimal volumeM3,
         String grade,
         String condition,
+        boolean voided,
+        String voidReason,
         Long version,
         Instant createdAt,
         Long createdBy,
