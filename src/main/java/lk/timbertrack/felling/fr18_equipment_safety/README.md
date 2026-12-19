@@ -103,7 +103,7 @@ site, and the people who recorded, last changed, approved or voided it) for the 
 
 Incidents also keep `location`, `peopleInvolved`, `equipmentInvolved` and `immediateAction`, and every response carries the
 `history` (all events with names), the `correctiveAction` (latest REQUIRE_ACTION note) and the `resolution` (latest RESOLVE note).
-The new columns are in `V2026_12_17_1400__fr18_fr19_page_fields.sql`.
+The new columns are in `V2026_12_20_0900__fr18_fr19_page_fields.sql`.
 
 
 | Where | Check | Error |
