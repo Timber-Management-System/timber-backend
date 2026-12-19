@@ -33,6 +33,21 @@ public class Reconciliation extends BaseEntity implements HasStatus, HasApproval
     @Column(name = "difference_pct", precision = 5, scale = 2)
     private BigDecimal differencePct;
 
+    @Column(name = "loaded_logs")
+    private Integer loadedLogs;
+
+    @Column(name = "received_logs")
+    private Integer receivedLogs;
+
+    @Column(name = "missing_logs")
+    private Integer missingLogs;
+
+    @Column(name = "investigation_category")
+    private String investigationCategory;
+
+    @Column(name = "investigation_note")
+    private String investigationNote;
+
     @Column(name = "status", nullable = false)
     private String status = "PENDING";
 
@@ -83,6 +98,46 @@ public class Reconciliation extends BaseEntity implements HasStatus, HasApproval
 
     public void setDifferencePct(BigDecimal differencePct) {
         this.differencePct = differencePct;
+    }
+
+    public Integer getLoadedLogs() {
+        return loadedLogs;
+    }
+
+    public void setLoadedLogs(Integer loadedLogs) {
+        this.loadedLogs = loadedLogs;
+    }
+
+    public Integer getReceivedLogs() {
+        return receivedLogs;
+    }
+
+    public void setReceivedLogs(Integer receivedLogs) {
+        this.receivedLogs = receivedLogs;
+    }
+
+    public Integer getMissingLogs() {
+        return missingLogs;
+    }
+
+    public void setMissingLogs(Integer missingLogs) {
+        this.missingLogs = missingLogs;
+    }
+
+    public String getInvestigationCategory() {
+        return investigationCategory;
+    }
+
+    public void setInvestigationCategory(String investigationCategory) {
+        this.investigationCategory = investigationCategory;
+    }
+
+    public String getInvestigationNote() {
+        return investigationNote;
+    }
+
+    public void setInvestigationNote(String investigationNote) {
+        this.investigationNote = investigationNote;
     }
 
     @Override
