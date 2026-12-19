@@ -57,18 +57,39 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/EquipmentUsageService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/EquipmentUsageService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/LabourRecordService.java` → `beforeCreate`: On create: BR-10 EntryDeadlineRule on work_date.
-- [ ] `service/LabourRecordService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/SafetyIncidentService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/SafetyIncidentService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/SafetyIncidentService.java` → `investigate`: Start the investigation.
-- [ ] `service/SafetyIncidentService.java` → `require-action`: Corrective action is needed.
-- [ ] `service/SafetyIncidentService.java` → `resolve`: Mark resolved.
-- [ ] `service/SafetyIncidentService.java` → `close`: Close the incident.
-- [ ] `service/SafetyIncidentService.java` → `addSafetyIncidentEvent`: check the parent status allows new events.
-- [ ] Tests: add `src/test/java/lk/timbertrack/felling/fr18_equipment_safety/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/EquipmentUsageService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/EquipmentUsageService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/LabourRecordService.java` → `beforeCreate`: On create: BR-10 EntryDeadlineRule on work_date.
+- [x] `service/LabourRecordService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/SafetyIncidentService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/SafetyIncidentService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/SafetyIncidentService.java` → `investigate`: Start the investigation.
+- [x] `service/SafetyIncidentService.java` → `require-action`: Corrective action is needed.
+- [x] `service/SafetyIncidentService.java` → `resolve`: Mark resolved.
+- [x] `service/SafetyIncidentService.java` → `close`: Close the incident.
+- [x] `service/SafetyIncidentService.java` → `addSafetyIncidentEvent`: check the parent status allows new events.
+- [x] Tests: add `src/test/java/lk/timbertrack/felling/fr18_equipment_safety/` tests for every endpoint you finish (see docs/08-testing.md).
+
+## Rules as built
+
+Labour records and equipment usage have no status of their own; they follow their work order (FR-15).
+
+| Where | Check | Error |
+| --- | --- | --- |
+| Labour / equipment create | `workOrderId`, the date and `hours` are required (labour also `workerId`, equipment also `equipment`) | 400 `VALIDATION_FAILED` |
+| Labour / equipment create and update | The work order exists | 422 `UNKNOWN_WORK_ORDER` |
+| Labour / equipment create and update | The work order is `PLANNED` or `IN_PROGRESS`; a completed or cancelled order locks its records | 409 `WORK_ORDER_CLOSED` |
+| Labour / equipment create, and update when the date changes | BR-10: `workDate` / `usedOn` not in the future and within `entry.deadlineDays` (FR-58 setting, default 3) | 422 `ENTRY_DEADLINE_PASSED` |
+| Labour / equipment create and update | At most 24 hours in a day (labour: `hours` + `overtimeHours`) | 422 `INVALID_INPUT` (`details.field`) |
+| Incident create | `occurredAt` (not in the future), `type`, `severity`, `description` are required; `injuredCount` defaults to 0 | 400 `VALIDATION_FAILED` |
+| Incident create and update | `workOrderId`, when given, exists (any status: BR-10 does not apply, a late safety report is never refused) | 422 `UNKNOWN_WORK_ORDER` |
+| Incident update | Not when `RESOLVED` or `CLOSED` | 409 `INVALID_STATUS` |
+| `require-action`, `resolve` | A `reason` is required (the corrective action / how it was resolved) | 400 `VALIDATION_FAILED` |
+| Add event | `note` is required; a `CLOSED` incident takes no new events | 400 / 409 `INVALID_STATUS` |
+
+Every status change (and the first report) writes a `felling.safety_incident_events` row with the action
+(`REPORTED`, `INVESTIGATE`, `REQUIRE_ACTION`, `RESOLVE`, `CLOSE`), the reason as the note, the user and the time,
+so `GET /safety-incidents/{id}/events` is the incident's full history.
 
 Find every place quickly: search the package for `TODO(FR-18)` and `NotImplementedYetException`.
 

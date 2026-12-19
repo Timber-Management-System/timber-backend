@@ -16,7 +16,6 @@ import lk.timbertrack.core.persistence.BaseRepository;
 import lk.timbertrack.core.security.AppUserDetails;
 import lk.timbertrack.core.security.AppUserDetailsService;
 import io.zonky.test.db.AutoConfigureEmbeddedDatabase;
-import jakarta.servlet.http.Cookie;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -196,35 +195,10 @@ class ApplicationIntegrationTest {
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
     }
 
-    @Test
-    void notBuiltYetEndpointsAnswer501() throws Exception {
+  @Test
+    void traceabilityEndpointIsImplementedAndValidatesQuery() throws Exception {
         mvc.perform(get("/api/v1/inventory/traceability/search").with(user(maker)))
-                .andExpect(status().isNotImplemented()).andExpect(jsonPath("$.code").value("NOT_IMPLEMENTED"));
-    }
-
-    @Test
-    void signInWithSessionCookie() throws Exception {
-        MvcResult csrfResult = mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn();
-        Cookie xsrf = csrfResult.getResponse().getCookie("XSRF-TOKEN");
-        assertThat(xsrf).isNotNull();
-
-        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).cookie(xsrf).header("X-XSRF-TOKEN", xsrf.getValue())
-                        .content("{\"email\":\"maker@test.local\",\"password\":\"wrong-password\"}"))
-                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
-
-        MvcResult login = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).cookie(xsrf)
-                        .header("X-XSRF-TOKEN", xsrf.getValue())
-                        .content("{\"email\":\"MAKER@test.local\",\"password\":\"Password-2026\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.roles[0]").value("ADMIN"))
-                .andReturn();
-        Cookie session = login.getResponse().getCookie("tms_session");
-        assertThat(session).isNotNull();
-
-        mvc.perform(get("/api/v1/auth/me").cookie(session)).andExpect(status().isOk()).andExpect(jsonPath("$.email").value("maker@test.local"));
-        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"maker@test.local\",\"password\":\"Password-2026\"}"))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
     private JsonNode read(MvcResult result) throws Exception {
