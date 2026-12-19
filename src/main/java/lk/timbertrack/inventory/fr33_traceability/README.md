@@ -18,7 +18,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 
 | Method | Path | Permission | State | What it does |
 | --- | --- | --- | --- | --- |
-| GET | /api/v1/inventory/traceability/search | INVENTORY.READ | 501 TODO | Search by log number, batch, invoice or QR code and return the chain of custody: permit, tree, log, trip, receipt, processing order, output batch, dispatch, invoice. |
+| GET | /api/v1/inventory/traceability/search | INVENTORY.READ | Works | Search (`q`, or `logNo`, `qrCode`, `batchNo`, `invoiceNo`) by log, QR code, batch, invoice, felling permit or tree tag (partial match, up to 50 logs) and return the chain of custody: permit, tree, log, trip, receipt, processing order, output batch, dispatch, invoice. |
 
 ## Tables owned by this FR
 
@@ -29,7 +29,8 @@ Need a new column? Add a **new** migration (docs/06-database-guide.md), then add
 
 ## Business rules
 
-- **BR-03** every log links back to a felled tree and its permit: `businessrules/br03_log_traceability/LogTraceabilityRule.java`
+- **BR-03** every log links back to a felled tree and its permit: `businessrules/br03_log_traceability/LogTraceabilityRule.java`.
+  A log with a broken link is still returned (an auditor has to see it) with `br03Compliant: false`.
 
 Call the rule class from your service. Never copy its logic.
 
