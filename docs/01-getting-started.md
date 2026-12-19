@@ -58,7 +58,9 @@ match `.env.example`. If you change them, change `.env` too.
 ```
 
 On start-up Flyway creates all 12 schemas and 117 tables, adds the seed data (roles, permissions, species,
-volume settings, locations) and the dev profile creates the first admin user from `.env`.
+volume settings, locations) and the dev profile creates the dev accounts from `.env`: `admin@timbertrack.local` /
+`Dev-Admin-Password-2026` and one account per role. They are put back on every start (unlocked, no MFA, same
+password). Full list and how to test with them: [17-dev-accounts.md](17-dev-accounts.md).
 
 | URL | What |
 | --- | --- |
