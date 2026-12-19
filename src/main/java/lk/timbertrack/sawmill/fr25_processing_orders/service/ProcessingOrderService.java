@@ -1,12 +1,28 @@
 package lk.timbertrack.sawmill.fr25_processing_orders.service;
 
-import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import lk.timbertrack.businessrules.br05_no_negative_stock.StockAvailabilityRule;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.NotFoundException;
+import lk.timbertrack.core.error.NotImplementedYetException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.core.web.ActionRequest;
+import lk.timbertrack.core.web.PageQuery;
+import lk.timbertrack.felling.fr17_log_tags.api.dto.TimberLogResponse;
+import lk.timbertrack.felling.fr17_log_tags.service.TimberLogService;
+import lk.timbertrack.inventory.fr29_stock_overview.api.dto.StockItemResponse;
+import lk.timbertrack.inventory.fr29_stock_overview.service.StockItemService;
+import lk.timbertrack.inventory.fr30_stock_by_location.api.dto.LocationResponse;
+import lk.timbertrack.inventory.fr30_stock_by_location.service.LocationService;
+import lk.timbertrack.sawmill.fr25_processing_orders.api.dto.AvailableLogResponse;
 import lk.timbertrack.sawmill.fr25_processing_orders.api.dto.PlannedOutputRequest;
 import lk.timbertrack.sawmill.fr25_processing_orders.api.dto.PlannedOutputResponse;
 import lk.timbertrack.sawmill.fr25_processing_orders.api.dto.ProcessingInputRequest;
@@ -22,27 +38,36 @@ import lk.timbertrack.sawmill.fr25_processing_orders.repository.ProcessingOrderR
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * FR-25 Processing orders: business logic for sawmill.processing_orders.
- * List / get / create / update are handled by {@link CrudService} (paging, filters, version check, audit log).
- * Put the business rules in the hooks and action methods below. See README.md in this folder.
- */
+/** FR-25 draft management, stock-selection checks and planned-output validation. */
 @Service
 public class ProcessingOrderService extends CrudService<ProcessingOrder, ProcessingOrderRequest, ProcessingOrderResponse> {
 
-    private static final Set<String> FILTERS = Set.of("orderNo", "machineId", "speciesId", "salesOrderId", "plannedDate", "status", "supervisorId");
-    private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "orderNo", "machineId", "speciesId", "salesOrderId", "plannedDate", "targetOutputM3", "status", "supervisorId");
+    private static final Set<String> FILTERS = Set.of("orderNo", "machineId", "speciesId", "salesOrderId",
+            "plannedDate", "status", "supervisorId", "locationId", "operatorId");
+    private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "orderNo", "machineId",
+            "speciesId", "salesOrderId", "plannedDate", "targetOutputM3", "status", "supervisorId",
+            "locationId", "operatorId");
     private static final Set<String> SEARCH = Set.of("orderNo");
 
+    private final ProcessingOrderRepository orders;
     private final ReferenceGenerator references;
-    private final ProcessingInputRepository processingInputRepository;
-    private final PlannedOutputRepository plannedOutputRepository;
+    private final ProcessingInputRepository inputs;
+    private final PlannedOutputRepository outputs;
+    private final TimberLogService timberLogs;
+    private final StockItemService stockItems;
+    private final LocationService locations;
 
-    public ProcessingOrderService(ProcessingOrderRepository repository, AuditService audit, ReferenceGenerator references, ProcessingInputRepository processingInputRepository, PlannedOutputRepository plannedOutputRepository) {
+    public ProcessingOrderService(ProcessingOrderRepository repository, AuditService audit,
+            ReferenceGenerator references, ProcessingInputRepository inputs, PlannedOutputRepository outputs,
+            TimberLogService timberLogs, StockItemService stockItems, LocationService locations) {
         super(repository, audit);
+        this.orders = repository;
         this.references = references;
-        this.processingInputRepository = processingInputRepository;
-        this.plannedOutputRepository = plannedOutputRepository;
+        this.inputs = inputs;
+        this.outputs = outputs;
+        this.timberLogs = timberLogs;
+        this.stockItems = stockItems;
+        this.locations = locations;
     }
 
     @Override
@@ -71,116 +96,375 @@ public class ProcessingOrderService extends CrudService<ProcessingOrder, Process
     }
 
     @Override
-    protected Set<String> filterFields() {
-        return FILTERS;
-    }
+    protected Set<String> filterFields() { return FILTERS; }
 
     @Override
-    protected Set<String> sortFields() {
-        return SORTS;
-    }
+    protected Set<String> sortFields() { return SORTS; }
 
     @Override
-    protected Set<String> searchFields() {
-        return SEARCH;
-    }
+    protected Set<String> searchFields() { return SEARCH; }
 
     @Override
     protected void beforeCreate(ProcessingOrder e, ProcessingOrderRequest r) {
-        // TODO(FR-25): add business checks for a new row here (see README.md in this folder).
-        if (e.getOrderNo() == null) {
-            e.setOrderNo(references.next("PRC"));
-        }
+        validateHeader(e);
+        e.setOrderNo(references.next("PRC"));
+        e.setStatus("DRAFT");
+    }
+
+    @Override
+    @Transactional
+    public ProcessingOrderResponse update(Long id, ProcessingOrderRequest request) {
+        requireEditableDraft(lockOrder(id));
+        return super.update(id, request);
     }
 
     @Override
     protected void beforeUpdate(ProcessingOrder e, ProcessingOrderRequest r) {
-        // TODO(FR-25): block changes that the current status does not allow (for example after approval).
+        requireDraft(e);
+        validateHeader(e);
+    }
+
+    /** Selection is a read-only check, never a physical stock reservation. */
+    @Transactional(readOnly = true)
+    public AvailableLogResponse availableLog(Long logId) {
+        return validateCandidate(logId);
     }
 
     /**
-     * Release the order to the floor. BR-05: input logs must be in stock.
-     * Status: DRAFT -> NOT_STARTED.
+     * Validate the release request, but do not change stock or state until FR-29/FR-31
+     * expose a transactional reservation operation. A read check is not a reservation.
      */
     @Transactional
     public ProcessingOrderResponse release(Long id, ActionRequest body) {
-        // TODO(FR-25): call BR-05 here before the status changes, then add any extra checks this step needs.
-        return transition(id, body, "release", Set.of("DRAFT"), "NOT_STARTED", false, e -> { });
+        ProcessingOrder order = lockOrder(id);
+        checkVersion(order, body.version());
+        requireDraft(order);
+        validateHeader(order);
+        if (order.getPlannedDate() == null || order.getLocationId() == null || order.getOperatorId() == null) {
+            throw validation("Select a planned date, mill location and operator before releasing.");
+        }
+        List<ProcessingInput> selected = activeInputs(id);
+        if (selected.isEmpty()) {
+            throw validation("Select at least one received log.");
+        }
+        for (ProcessingInput input : selected) {
+            AvailableLogResponse candidate = validateCandidate(input.getLogId());
+            if (input.getVolumeM3() == null || input.getVolumeM3().compareTo(candidate.volumeM3()) != 0) {
+                throw conflict("A selected log's volume changed. Remove it and select it again.");
+            }
+        }
+        BigDecimal total = sumInputs(selected);
+        if (order.getTargetOutputM3() != null && order.getTargetOutputM3().compareTo(total) > 0) {
+            throw validation("Target output cannot exceed input volume.");
+        }
+        requireWithinInput(sumOutputs(activeOutputs(id)), total);
+        throw pending("POST /sawmill/processing-orders/{id}/release");
     }
 
-    /**
-     * Start processing.
-     * Status: NOT_STARTED -> IN_PROGRESS.
-     */
+    /** Stock issue and consumption must be posted by the inventory service before start is enabled. */
     @Transactional
     public ProcessingOrderResponse start(Long id, ActionRequest body) {
-        // TODO(FR-25): add any extra checks this step needs.
-        return transition(id, body, "start", Set.of("NOT_STARTED"), "IN_PROGRESS", false, e -> { });
+        ProcessingOrder order = lockOrder(id);
+        checkVersion(order, body.version());
+        requireStatus(order, Set.of("NOT_STARTED", "PLANNED"), "start");
+        throw pending("POST /sawmill/processing-orders/{id}/start");
     }
 
-    /**
-     * Complete the order.
-     * Status: IN_PROGRESS -> COMPLETED.
-     */
+    /** Actual production outputs and stock posting belong to FR-26 and FR-31. */
     @Transactional
     public ProcessingOrderResponse complete(Long id, ActionRequest body) {
-        // TODO(FR-25): add any extra checks this step needs.
-        return transition(id, body, "complete", Set.of("IN_PROGRESS"), "COMPLETED", false, e -> { });
+        ProcessingOrder order = lockOrder(id);
+        checkVersion(order, body.version());
+        requireStatus(order, Set.of("IN_PROGRESS"), "complete");
+        throw pending("POST /sawmill/processing-orders/{id}/complete");
     }
 
-    /**
-     * Cancel the order.
-     * Status: DRAFT / NOT_STARTED -> CANCELLED.
-     */
+    /** Drafts have no inventory reservation. Released-order cancellation requires inventory integration. */
     @Transactional
     public ProcessingOrderResponse cancel(Long id, ActionRequest body) {
+        ProcessingOrder order = lockOrder(id);
+        checkVersion(order, body.version());
+        requireStatus(order, Set.of("DRAFT", "NOT_STARTED", "PLANNED"), "cancel");
         requireReason(body);
-        // TODO(FR-25): add any extra checks this step needs.
-        return transition(id, body, "cancel", Set.of("DRAFT", "NOT_STARTED"), "CANCELLED", false, e -> { });
+        String reason = body.reason().trim();
+        if (reason.length() > 1000) {
+            throw validation("Cancellation reason cannot exceed 1000 characters.");
+        }
+        if (!"DRAFT".equals(order.getStatus()) || activeInputs(id).stream().anyMatch(ProcessingInput::isAllocated)) {
+            throw pending("POST /sawmill/processing-orders/{id}/cancel (released order)");
+        }
+        return transition(id, body, "cancel", Set.of("DRAFT"), "CANCELLED", false,
+                e -> e.setCancelReason(reason));
     }
 
-    /** sawmill.processing_inputs rows under one processing_orders row. */
     @Transactional(readOnly = true)
     public List<ProcessingInputResponse> listInputs(Long id) {
         load(id);
-        return processingInputRepository.findByOrderIdOrderByIdAsc(id).stream().map(ProcessingInputMapper::toResponse).toList();
+        return activeInputs(id).stream().map(ProcessingInputMapper::toResponse).toList();
     }
 
-    /** Adds one sawmill.processing_inputs row under a processing_orders row. */
     @Transactional
     public ProcessingInputResponse addProcessingInput(Long id, ProcessingInputRequest request) {
-        load(id);
-        // TODO(FR-25): check the parent's status allows new inputs and apply any business rule.
-        ProcessingInput child = new ProcessingInput();
-        ProcessingInputMapper.apply(request, child);
-        child.setOrderId(id);
-        if (child.getIssuedAt() == null) {
-            child.setIssuedAt(Instant.now());
+        requireEditableDraft(lockOrder(id));
+        if (request == null || request.logId() == null || request.logId() <= 0L) {
+            throw validation("Select a valid log.");
         }
-        child = processingInputRepository.saveAndFlush(child);
-        ProcessingInputResponse out = ProcessingInputMapper.toResponse(child);
-        audit.record("CREATE", "sawmill.processing_inputs", child.getId(), null, out);
+        if (inputs.existsByOrderIdAndLogIdAndVoidedFalse(id, request.logId())) {
+            throw conflict("This log is already selected in the order.");
+        }
+        AvailableLogResponse candidate = validateCandidate(request.logId());
+        if (request.volumeM3() != null && request.volumeM3().compareTo(candidate.volumeM3()) != 0) {
+            throw validation("Input volume must match the registered log volume.");
+        }
+        ProcessingInput child = new ProcessingInput();
+        child.setOrderId(id);
+        child.setLogId(candidate.logId());
+        child.setVolumeM3(candidate.volumeM3());
+        // A draft does not issue or allocate a log.
+        ProcessingInput saved = inputs.saveAndFlush(child);
+        ProcessingInputResponse out = ProcessingInputMapper.toResponse(saved);
+        audit.record("CREATE", "sawmill.processing_inputs", saved.getId(), null, out);
         return out;
     }
 
-    /** sawmill.planned_outputs rows under one processing_orders row. */
+    @Transactional
+    public ProcessingInputResponse voidInput(Long id, Long inputId, ActionRequest body) {
+        requireEditableDraft(lockOrder(id));
+        ProcessingInput input = inputs.findById(inputId)
+                .filter(e -> Objects.equals(id, e.getOrderId()))
+                .orElseThrow(() -> new NotFoundException("sawmill.processing_inputs", inputId));
+        if (input.isVoided() || input.isAllocated()) {
+            throw conflict("This input cannot be removed.");
+        }
+        checkChildVersion(input.getVersion(), body.version());
+        BigDecimal remaining = sumInputs(activeInputs(id).stream()
+                .filter(e -> !Objects.equals(e.getId(), inputId)).toList());
+        requireWithinInput(sumOutputs(activeOutputs(id)), remaining);
+        ProcessingInputResponse before = ProcessingInputMapper.toResponse(input);
+        input.setVoided(true);
+        ProcessingInputResponse after = ProcessingInputMapper.toResponse(inputs.saveAndFlush(input));
+        audit.record("VOID", "sawmill.processing_inputs", inputId, before, after);
+        return after;
+    }
+
     @Transactional(readOnly = true)
     public List<PlannedOutputResponse> listPlannedOutputs(Long id) {
         load(id);
-        return plannedOutputRepository.findByOrderIdOrderByIdAsc(id).stream().map(PlannedOutputMapper::toResponse).toList();
+        return activeOutputs(id).stream().map(PlannedOutputMapper::toResponse).toList();
     }
 
-    /** Adds one sawmill.planned_outputs row under a processing_orders row. */
     @Transactional
     public PlannedOutputResponse addPlannedOutput(Long id, PlannedOutputRequest request) {
-        load(id);
-        // TODO(FR-25): check the parent's status allows new planned-outputs and apply any business rule.
+        requireEditableDraft(lockOrder(id));
         PlannedOutput child = new PlannedOutput();
-        PlannedOutputMapper.apply(request, child);
         child.setOrderId(id);
-        child = plannedOutputRepository.saveAndFlush(child);
-        PlannedOutputResponse out = PlannedOutputMapper.toResponse(child);
-        audit.record("CREATE", "sawmill.planned_outputs", child.getId(), null, out);
+        applyOutput(request, child);
+        requireWithinInput(sumOutputs(activeOutputs(id)).add(child.getVolumeM3()), sumInputs(activeInputs(id)));
+        PlannedOutput saved = outputs.saveAndFlush(child);
+        PlannedOutputResponse out = PlannedOutputMapper.toResponse(saved);
+        audit.record("CREATE", "sawmill.planned_outputs", saved.getId(), null, out);
         return out;
+    }
+
+    @Transactional
+    public PlannedOutputResponse updatePlannedOutput(Long id, Long outputId, PlannedOutputRequest request) {
+        requireEditableDraft(lockOrder(id));
+        PlannedOutput child = loadActiveOutput(id, outputId);
+        checkChildVersion(child.getVersion(), request.version());
+        PlannedOutputResponse before = PlannedOutputMapper.toResponse(child);
+        BigDecimal other = sumOutputs(activeOutputs(id).stream()
+                .filter(e -> !Objects.equals(e.getId(), outputId)).toList());
+        applyOutput(request, child);
+        requireWithinInput(other.add(child.getVolumeM3()), sumInputs(activeInputs(id)));
+        PlannedOutputResponse after = PlannedOutputMapper.toResponse(outputs.saveAndFlush(child));
+        audit.record("UPDATE", "sawmill.planned_outputs", outputId, before, after);
+        return after;
+    }
+
+    @Transactional
+    public PlannedOutputResponse voidPlannedOutput(Long id, Long outputId, ActionRequest body) {
+        requireEditableDraft(lockOrder(id));
+        PlannedOutput child = loadActiveOutput(id, outputId);
+        checkChildVersion(child.getVersion(), body.version());
+        PlannedOutputResponse before = PlannedOutputMapper.toResponse(child);
+        child.setVoided(true);
+        PlannedOutputResponse after = PlannedOutputMapper.toResponse(outputs.saveAndFlush(child));
+        audit.record("VOID", "sawmill.planned_outputs", outputId, before, after);
+        return after;
+    }
+
+    private AvailableLogResponse validateCandidate(Long logId) {
+        if (logId == null || logId <= 0L) {
+            throw validation("Select a valid log.");
+        }
+        TimberLogResponse log = timberLogs.get(logId);
+        if (!"RECEIVED".equals(log.status())) {
+            throw conflict("Only received logs can be selected.");
+        }
+        if (inputs.existsByLogIdAndAllocatedTrueAndVoidedFalse(logId)) {
+            throw conflict("This log is allocated to another processing order.");
+        }
+        BigDecimal volume;
+        try {
+            volume = PlannedOutputVolume.normalize(log.volumeM3());
+        } catch (IllegalArgumentException ex) {
+            throw validation("The registered log has no valid volume.");
+        }
+        // Through the inventory service, never its repository. More than one row is ambiguous.
+        List<StockItemResponse> stock = stockItems.list(new PageQuery(1, 2, null, null),
+                Map.of("logId", logId.toString())).items();
+        if (stock.size() != 1) {
+            throw conflict("The received log must have exactly one stock item.");
+        }
+        StockItemResponse item = stock.get(0);
+        StockAvailabilityRule.check(item.onHandM3(), item.reservedM3(), volume);
+        if (!"AVAILABLE".equals(item.status()) && !"LOW_STOCK".equals(item.status())) {
+            throw conflict("The log is not available in stock.");
+        }
+        if (item.reservedQty() != null && item.reservedQty() > 0) {
+            throw conflict("The log quantity is already reserved.");
+        }
+        if (item.onHandM3().compareTo(volume) != 0 || item.locationId() == null) {
+            throw conflict("The stock volume or location does not match the received log.");
+        }
+        return new AvailableLogResponse(logId, log.logNo(), log.speciesId(), item.id(), item.locationId(), volume);
+    }
+
+    private void validateHeader(ProcessingOrder order) {
+        for (Long value : new Long[]{order.getMachineId(), order.getSpeciesId(), order.getSalesOrderId(),
+                order.getSupervisorId(), order.getLocationId(), order.getOperatorId()}) {
+            if (value != null && value <= 0L) {
+                throw validation("IDs must be positive.");
+            }
+        }
+        if (order.getDraftStep() != null && (order.getDraftStep() < 0 || order.getDraftStep() > 2)) {
+            throw validation("Draft step must be between 0 and 2.");
+        }
+        BigDecimal target = order.getTargetOutputM3();
+        if (target != null && (target.signum() < 0 || target.scale() > 3
+                || target.compareTo(new BigDecimal("999999999.999")) > 0)) {
+            throw validation("Enter a valid target volume in m³.");
+        }
+        if (order.getLocationId() != null) {
+            LocationResponse location = locations.get(order.getLocationId());
+            if (!Boolean.TRUE.equals(location.active()) || !"MILL".equals(location.type())) {
+                throw validation("Select an active mill location.");
+            }
+        }
+    }
+
+    private void applyOutput(PlannedOutputRequest request, PlannedOutput output) {
+        String product = request.product() == null ? "" : request.product().trim();
+        String grade = request.grade() == null ? "" : request.grade().trim().toUpperCase(Locale.ROOT);
+        if (product.isBlank() || product.length() > 255) {
+            throw validation("Enter a product name.");
+        }
+        boolean bulk = product.toLowerCase(Locale.ROOT).startsWith("by-product:");
+        BigDecimal volume;
+        try {
+            if (bulk) {
+                if (product.substring(product.indexOf(':') + 1).isBlank()
+                        || !zeroOrMissing(request.lengthM()) || !zeroOrMissing(request.widthMm())
+                        || !zeroOrMissing(request.thicknessMm()) || (request.quantity() != null && request.quantity() != 0)
+                        || (!grade.isEmpty() && !"N/A".equals(grade))) {
+                    throw new IllegalArgumentException("Use a named by-product and bulk volume only.");
+                }
+                volume = PlannedOutputVolume.normalize(request.volumeM3());
+                grade = "N/A";
+            } else {
+                if (!Set.of("A", "B", "C").contains(grade)) {
+                    throw new IllegalArgumentException("Select grade A, B or C.");
+                }
+                volume = PlannedOutputVolume.calculate(request.lengthM(), request.widthMm(), request.thicknessMm(), request.quantity());
+                if (request.volumeM3() != null && PlannedOutputVolume.normalize(request.volumeM3()).compareTo(volume) != 0) {
+                    throw new IllegalArgumentException("Planned volume must match the calculated volume.");
+                }
+            }
+        } catch (IllegalArgumentException ex) {
+            throw validation(ex.getMessage());
+        }
+        output.setProduct(product);
+        output.setSize(request.size());
+        output.setGrade(grade);
+        output.setLengthM(bulk ? BigDecimal.ZERO : request.lengthM());
+        output.setWidthMm(bulk ? BigDecimal.ZERO : request.widthMm());
+        output.setThicknessMm(bulk ? BigDecimal.ZERO : request.thicknessMm());
+        output.setQuantity(bulk ? 0 : request.quantity());
+        output.setVolumeM3(volume);
+    }
+
+    private static boolean zeroOrMissing(BigDecimal value) {
+        return value == null || value.signum() == 0;
+    }
+
+    private ProcessingOrder lockOrder(Long id) {
+        return orders.findLockedById(id).orElseThrow(() -> new NotFoundException(auditName(), id));
+    }
+
+    private PlannedOutput loadActiveOutput(Long orderId, Long outputId) {
+        return outputs.findById(outputId).filter(e -> Objects.equals(orderId, e.getOrderId()) && !e.isVoided())
+                .orElseThrow(() -> new NotFoundException("sawmill.planned_outputs", outputId));
+    }
+
+    private List<ProcessingInput> activeInputs(Long id) {
+        return inputs.findByOrderIdAndVoidedFalseOrderByIdAsc(id);
+    }
+
+    private List<PlannedOutput> activeOutputs(Long id) {
+        return outputs.findByOrderIdAndVoidedFalseOrderByIdAsc(id);
+    }
+
+    private static BigDecimal sumInputs(List<ProcessingInput> lines) {
+        return lines.stream().map(ProcessingInput::getVolumeM3).filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static BigDecimal sumOutputs(List<PlannedOutput> lines) {
+        return lines.stream().map(PlannedOutput::getVolumeM3).filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static void requireWithinInput(BigDecimal output, BigDecimal input) {
+        if (output.compareTo(input) > 0) {
+            throw validation("Total planned output cannot exceed selected input volume.");
+        }
+    }
+
+    private void requireEditableDraft(ProcessingOrder order) {
+        requireDraft(order);
+        if (activeInputs(order.getId()).stream().anyMatch(ProcessingInput::isAllocated)) {
+            throw conflict("This draft has an existing stock allocation.");
+        }
+    }
+
+    private static void requireDraft(ProcessingOrder order) {
+        requireStatus(order, Set.of("DRAFT"), "edit");
+    }
+
+    private static void requireStatus(ProcessingOrder order, Set<String> allowed, String action) {
+        if (!allowed.contains(order.getStatus())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Cannot " + action + " an order in " + order.getStatus() + ".");
+        }
+    }
+
+    private static void checkChildVersion(Long current, Long provided) {
+        if (provided == null) {
+            throw validation("version is required");
+        }
+        if (!Objects.equals(current, provided)) {
+            throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This row changed. Reload and try again.");
+        }
+    }
+
+    private static ApiException validation(String message) {
+        return new ApiException(PlatformErrorCode.VALIDATION_FAILED, message);
+    }
+
+    private static ApiException conflict(String message) {
+        return new ApiException(PlatformErrorCode.DATA_CONFLICT, message);
+    }
+
+    private static NotImplementedYetException pending(String action) {
+        return new NotImplementedYetException("FR-25", action);
     }
 }
