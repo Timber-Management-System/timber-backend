@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 class ReconciliationApiTest extends ApiTestBase {
 
-    private static final String BASE = "/api/v1/transport/reconciliation/trips";
+    private static final String BASE = "/api/v1/transport/reconciliation/records";
 
     private long createTrip(String status, BigDecimal loadedM3) {
         String key = UUID.randomUUID().toString().substring(0, 8).toUpperCase();
