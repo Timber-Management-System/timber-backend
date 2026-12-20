@@ -78,7 +78,7 @@ public class LogReceiptController {
 
     @PostMapping("/{id}/confirm")
     @RequirePermission(area = Area.PRODUCTION, action = Action.UPDATE)
-    @Operation(summary = "Confirm receipt: BR-03 every line has a traceable log; set each log RECEIVED; post a RECEIPT stock movement per log (FR-31)")
+    @Operation(summary = "Confirm receipt (pending FR-17 and FR-31 integration)")
     public LogReceiptResponse confirm(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
         return service.confirm(id, body);
     }
@@ -96,5 +96,13 @@ public class LogReceiptController {
     @Operation(summary = "Add a row to the lines of one log receipt")
     public LogReceiptLineResponse addLogReceiptLine(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody LogReceiptLineRequest request) {
         return service.addLogReceiptLine(id, request);
+    }
+
+    @PostMapping("/{id}/lines/{lineId}/void")
+    @RequirePermission(area = Area.PRODUCTION, action = Action.UPDATE)
+    @Operation(summary = "Remove a verified log from an open receipt without deleting the record")
+    public LogReceiptLineResponse voidLine(@PathVariable Long id, @PathVariable Long lineId,
+            @Validated @RequestBody ActionRequest body) {
+        return service.voidLine(id, lineId, body);
     }
 }

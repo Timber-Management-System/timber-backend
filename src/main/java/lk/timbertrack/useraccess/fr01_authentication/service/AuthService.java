@@ -243,6 +243,8 @@ public class AuthService {
         if (Boolean.TRUE.equals(user.getMustChangePassword())) {
             session.setAttribute(MUST_CHANGE_ATTR, Boolean.TRUE);
         }
+        session.setAttribute(ProfileService.DEVICE_ATTR, ProfileService.deviceOf(request.getHeader("User-Agent")));
+        session.setAttribute(ProfileService.ADDRESS_ATTR, request.getRemoteAddr());
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(details, null, details.getAuthorities()));
         SecurityContextHolder.setContext(context);

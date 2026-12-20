@@ -16,7 +16,8 @@ docker compose -f compose.dev.yml up -d    # PostgreSQL 16 + Mailpit (or use you
 - API: http://localhost:8080/api/v1
 - Swagger UI (try every endpoint): http://localhost:8080/swagger-ui.html
 - Health: http://localhost:8080/actuator/health
-- First admin user: `admin@timbertrack.local` with the password from `TT_DEV_ADMIN_PASSWORD` in `.env`
+- Dev sign-in: `admin@timbertrack.local` / `Dev-Admin-Password-2026` (all areas), plus one account per role:
+  see [docs/17-dev-accounts.md](docs/17-dev-accounts.md)
 - E-mails sent in dev: http://localhost:8025 (Mailpit)
 
 Run the build and every test (no Docker needed: tests start their own PostgreSQL 16):
@@ -49,6 +50,7 @@ with your assignment, recipes and two complete, tested examples.
 | [docs/14-deployment.md](docs/14-deployment.md) | Render (test) and Hostinger VPS (production) |
 | [docs/15-github-rulesets.md](docs/15-github-rulesets.md) | Branch ruleset, required checks, CodeQL (admins) |
 | [docs/16-developer-guide.md](docs/16-developer-guide.md) | **How to build your FR step by step, with tested examples** |
+| [docs/17-dev-accounts.md](docs/17-dev-accounts.md) | **Dev accounts for every role, signing in, smoke test** |
 
 Your own FR package also has a `README.md` with its endpoints, tables, business rules and TODO list.
 

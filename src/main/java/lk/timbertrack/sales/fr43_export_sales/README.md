@@ -20,15 +20,15 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | --- | --- | --- | --- | --- |
 | GET | /api/v1/sales/export-sales | CUSTOMERS_SALES.READ | Works | List sales.export_sales (paging, filters, sort, q) |
 | GET | /api/v1/sales/export-sales/{id} | CUSTOMERS_SALES.READ | Works | Get one row |
-| POST | /api/v1/sales/export-sales | CUSTOMERS_SALES.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/sales/export-sales/{id} | CUSTOMERS_SALES.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/sales/export-sales/{id}/submit-docs | CUSTOMERS_SALES.UPDATE | Works + TODO checks | DRAFT/REVISION_REQUIRED → PENDING_DOCS. Send the documents for checking. |
-| POST | /api/v1/sales/export-sales/{id}/docs-ready | CUSTOMERS_SALES.APPROVE | Works + TODO checks | PENDING_DOCS → DOCS_READY. BR-12: every required export document is VERIFIED. |
-| POST | /api/v1/sales/export-sales/{id}/request-revision | CUSTOMERS_SALES.APPROVE | Works + TODO checks | PENDING_DOCS → REVISION_REQUIRED. Send back for corrections. |
-| POST | /api/v1/sales/export-sales/{id}/dispatch | CUSTOMERS_SALES.UPDATE | Works + TODO checks | DOCS_READY → DISPATCHED. Ship the container. BR-12 again before leaving. |
-| POST | /api/v1/sales/export-sales/{id}/cancel | CUSTOMERS_SALES.APPROVE | Works + TODO checks | DRAFT/PENDING_DOCS/REVISION_REQUIRED → CANCELLED. Cancel the export sale. |
+| POST | /api/v1/sales/export-sales | CUSTOMERS_SALES.CREATE | Works | Create (beforeCreate hook) |
+| PUT | /api/v1/sales/export-sales/{id} | CUSTOMERS_SALES.UPDATE | Works | Partial update with version (beforeUpdate hook) |
+| POST | /api/v1/sales/export-sales/{id}/submit-docs | CUSTOMERS_SALES.UPDATE | Works | DRAFT/REVISION_REQUIRED → PENDING_DOCS. Send the documents for checking. |
+| POST | /api/v1/sales/export-sales/{id}/docs-ready | CUSTOMERS_SALES.APPROVE | Works | PENDING_DOCS → DOCS_READY. BR-12: every required export document is VERIFIED. |
+| POST | /api/v1/sales/export-sales/{id}/request-revision | CUSTOMERS_SALES.APPROVE | Works | PENDING_DOCS → REVISION_REQUIRED. Send back for corrections. |
+| POST | /api/v1/sales/export-sales/{id}/dispatch | CUSTOMERS_SALES.UPDATE | Works | DOCS_READY → DISPATCHED. Ship the container. BR-12 again before leaving. |
+| POST | /api/v1/sales/export-sales/{id}/cancel | CUSTOMERS_SALES.APPROVE | Works | DRAFT/PENDING_DOCS/REVISION_REQUIRED → CANCELLED. Cancel the export sale. |
 | GET | /api/v1/sales/export-sales/{id}/documents | CUSTOMERS_SALES.READ | Works | List sales.export_documents |
-| POST | /api/v1/sales/export-sales/{id}/documents | CUSTOMERS_SALES.UPDATE | Works + TODO checks | Add a sales.export_documents row |
+| POST | /api/v1/sales/export-sales/{id}/documents | CUSTOMERS_SALES.UPDATE | Works | Add a sales.export_documents row |
 
 ## Tables owned by this FR
 
@@ -48,15 +48,15 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/ExportSaleService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/ExportSaleService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/ExportSaleService.java` → `submit-docs`: Send the documents for checking.
-- [ ] `service/ExportSaleService.java` → `docs-ready`: call BR-12 before the status changes. BR-12: every required export document is VERIFIED.
-- [ ] `service/ExportSaleService.java` → `request-revision`: Send back for corrections.
-- [ ] `service/ExportSaleService.java` → `dispatch`: call BR-12 before the status changes. Ship the container. BR-12 again before leaving.
-- [ ] `service/ExportSaleService.java` → `cancel`: Cancel the export sale.
-- [ ] `service/ExportSaleService.java` → `addExportDocument`: check the parent status allows new documents.
-- [ ] Tests: add `src/test/java/lk/timbertrack/sales/fr43_export_sales/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/ExportSaleService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/ExportSaleService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/ExportSaleService.java` → `submit-docs`: Send the documents for checking.
+- [x] `service/ExportSaleService.java` → `docs-ready`: call BR-12 before the status changes. BR-12: every required export document is VERIFIED.
+- [x] `service/ExportSaleService.java` → `request-revision`: Send back for corrections.
+- [x] `service/ExportSaleService.java` → `dispatch`: call BR-12 before the status changes. Ship the container. BR-12 again before leaving.
+- [x] `service/ExportSaleService.java` → `cancel`: Cancel the export sale.
+- [x] `service/ExportSaleService.java` → `addExportDocument`: check the parent status allows new documents.
+- [x] Tests: add `src/test/java/lk/timbertrack/sales/fr43_export_sales/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-43)` and `NotImplementedYetException`.
 

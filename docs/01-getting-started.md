@@ -39,6 +39,7 @@ docker compose -f compose.dev.yml up -d
 ```
 
 This starts PostgreSQL 16 on `localhost:5432` and Mailpit (catches e-mails) on http://localhost:8025.
+Port already in use on your machine? See [Change the local ports](#change-the-local-ports) below.
 The first start runs `db/init/01-roles.sql`: it creates the `timbertrack` database and two users:
 `timber_migrator` (owns the tables, used by Flyway) and `timber_app` (used by the API: no DDL, no DELETE).
 
@@ -57,7 +58,9 @@ match `.env.example`. If you change them, change `.env` too.
 ```
 
 On start-up Flyway creates all 12 schemas and 117 tables, adds the seed data (roles, permissions, species,
-volume settings, locations) and the dev profile creates the first admin user from `.env`.
+volume settings, locations) and the dev profile creates the dev accounts from `.env`: `admin@timbertrack.local` /
+`Dev-Admin-Password-2026` and one account per role. They are put back on every start (unlocked, no MFA, same
+password). Full list and how to test with them: [17-dev-accounts.md](17-dev-accounts.md).
 
 | URL | What |
 | --- | --- |
@@ -102,9 +105,38 @@ In timber-frontend, set the API URL to `http://localhost:8080/api/v1` in `.env.l
 | Problem | Fix |
 | --- | --- |
 | `Connection refused` to port 5432 | The database is not running: `docker compose -f compose.dev.yml up -d` |
+| `Bind for 127.0.0.1:5432 failed: port is already allocated` (or 1025 / 8025) | Something else uses that port, often a PostgreSQL you installed. See [Change the local ports](#change-the-local-ports) |
 | `password authentication failed` | `.env` passwords do not match the database users. Reset with `down -v` / `up -d` |
 | `Port 8080 already in use` | Another server is running. Stop it, or set `PORT=8081` in `.env` |
 | `Migration checksum mismatch` | Someone edited an old migration. Never do that; ask an admin. Locally: `down -v`, `up -d` |
 | `./mvnw: Permission denied` | `chmod +x mvnw` (or run `sh mvnw ...`) |
 | Tests fail with "Could not start embedded PostgreSQL" on Windows | Run the terminal as your normal user (not Administrator), and make sure the path has no non-English letters |
 | 403 `CSRF_INVALID` | Send the `X-XSRF-TOKEN` header with the value of the `XSRF-TOKEN` cookie |
+
+## Change the local ports
+
+The Docker containers use these ports on your machine. Each one comes from your own `.env` (never committed),
+so you can change it without changing anything for the rest of the team.
+
+| `.env` setting | Default | Used for |
+| --- | --- | --- |
+| `DB_PORT` | 5432 | Docker PostgreSQL, and the port the API connects to |
+| `MAIL_PORT` | 1025 | Mailpit SMTP, and the port the API sends e-mail to |
+| `MAILPIT_UI_PORT` | 8025 | Mailpit inbox in the browser |
+| `PORT` | 8080 | The API itself |
+
+Example: PostgreSQL is already installed on your machine and uses 5432.
+
+1. Find a free port. Git Bash: `netstat -ano | grep 5433` (nothing printed = free).
+   PowerShell: `Get-NetTCPConnection -LocalPort 5433` (an error = free).
+2. In `.env` (not `.env.example`) set `DB_PORT=5433`.
+   If your `.env` still has a line `DB_URL=jdbc:postgresql://localhost:5432/timbertrack`, delete it or put `#` in
+   front of it: `DB_URL` wins over `DB_PORT`.
+3. Restart the containers: `docker compose -f compose.dev.yml down`, then `docker compose -f compose.dev.yml up -d`.
+   Your data stays (only `down -v` deletes it).
+4. Check: `docker compose -f compose.dev.yml ps` shows `127.0.0.1:5433->5432/tcp`.
+5. Start the API as usual (`./mvnw spring-boot:run`). It connects to `localhost:5433`.
+6. SQL tools (DBeaver, pgAdmin) connect to `localhost:5433`, database `timbertrack`, user `timber_app`.
+
+Inside Docker, PostgreSQL still listens on 5432; only the port on your machine changes.
+Tests are not affected: they start their own embedded PostgreSQL.

@@ -26,7 +26,11 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | POST | /api/v1/inventory/stock-take/records/{id}/approve | INVENTORY.APPROVE | Works + TODO checks | SUBMITTED → APPROVED. Approve: create a stock adjustment for each variance (BR-09). BR-07 maker-checker. |
 | GET | /api/v1/inventory/stock-take/records/{id}/counts | INVENTORY.READ | Works | List inventory.stock_take_counts |
 | POST | /api/v1/inventory/stock-take/records/{id}/counts | INVENTORY.UPDATE | Works + TODO checks | Add a inventory.stock_take_counts row |
-| GET | /api/v1/inventory/stock-take/alerts | INVENTORY.READ | 501 TODO | Items below min_threshold_m3 and counts with a variance. |
+| GET | /api/v1/inventory/stock-take/alerts | INVENTORY.READ | Works | Items below min_threshold_m3 and counts with a variance. |
+| GET | /api/v1/inventory/stock-take/sessions | INVENTORY.READ | Works | Sessions for the page's picker (location name, line count), newest first |
+| GET | /api/v1/inventory/stock-take/lines?sessionId= | INVENTORY.READ | Works | Counted lines of a session with item, species, grade, location and who counted (default: newest session) |
+| POST | /api/v1/inventory/stock-take/lines/{id}/approve | INVENTORY.APPROVE | Works | Reconcile one line: `{adjustmentType, reasonCode, auditNote}` books the variance as a stock adjustment (BR-09); the counter and the session starter cannot approve (BR-07) |
+| POST | /api/v1/inventory/stock-take/lines/{id}/reject | INVENTORY.APPROVE | Works | Send one line back for a recount: `{reason}` → PENDING_APPROVAL |
 
 ## Tables owned by this FR
 
@@ -47,13 +51,13 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/StockTakeService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/StockTakeService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/StockTakeService.java` → `submit`: Submit the counts.
-- [ ] `service/StockTakeService.java` → `approve`: call BR-07, BR-09 before the status changes. Approve: create a stock adjustment for each variance (BR-09). BR-07 maker-checker.
-- [ ] `service/StockTakeService.java` → `addStockTakeCount`: check the parent status allows new counts.
-- [ ] `service/StockTakeAlertsExtrasService.java` → `alerts` (now 501): Items below min_threshold_m3 and counts with a variance. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/inventory/fr32_stock_take_alerts/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/StockTakeService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/StockTakeService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/StockTakeService.java` → `submit`: Submit the counts.
+- [x] `service/StockTakeService.java` → `approve`: call BR-07, BR-09 before the status changes. Approve: create a stock adjustment for each variance (BR-09). BR-07 maker-checker.
+- [x] `service/StockTakeService.java` → `addStockTakeCount`: check the parent status allows new counts.
+- [x] `service/StockTakeAlertsExtrasService.java` → `alerts` (now 501): Items below min_threshold_m3 and counts with a variance. Replace `JsonNode` with a DTO record.
+- [x] Tests: add `src/test/java/lk/timbertrack/inventory/fr32_stock_take_alerts/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-32)` and `NotImplementedYetException`.
 

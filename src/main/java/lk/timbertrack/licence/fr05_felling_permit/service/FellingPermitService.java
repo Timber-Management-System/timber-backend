@@ -385,6 +385,46 @@ public class FellingPermitService {
                 new MapSqlParameterSource("no", permitNo == null ? "" : permitNo.trim()), (rs, i) -> refOf(row(rs))).stream().findFirst();
     }
 
+    /** FR-10: a permit a lot can still be added to (DRAFT, PENDING or ACTIVE). {@code siteId} is null when the permit has no site yet. */
+    public record LinkablePermit(Long id, String permitNo, Long siteId, String site, String status, LocalDate validUntil) {
+    }
+
+    public static final Set<String> LINKABLE_STATUSES = Set.of("DRAFT", "PENDING", "ACTIVE");
+
+    /** FR-10 register form: permits that lots can be linked to, newest first. */
+    @Transactional(readOnly = true)
+    public List<LinkablePermit> linkablePermits() {
+        return jdbc.query("""
+                SELECT p.id, p.permit_no, p.site_id, COALESCE(s.name, s.site_code) AS site_name, p.status, p.expires_on
+                  FROM licence.felling_permits p LEFT JOIN site.sites s ON s.id = p.site_id
+                 WHERE p.status IN (:statuses) ORDER BY p.valid_from DESC NULLS LAST, p.id DESC""",
+                new MapSqlParameterSource("statuses", LINKABLE_STATUSES),
+                (rs, i) -> new LinkablePermit(rs.getLong("id"), rs.getString("permit_no"), rs.getObject("site_id", Long.class),
+                        rs.getString("site_name"), rs.getString("status"), rs.getObject("expires_on", LocalDate.class)));
+    }
+
+    /**
+     * FR-10: adds one lot to a permit's lot list. The caller has checked that the permit is linkable and that the lot
+     * belongs to the permit's site; a permit without a site takes the lot's site. Adding a lot twice changes nothing.
+     */
+    @Transactional
+    public void addLot(Long permitId, Long siteId, Long lotId) {
+        MapSqlParameterSource p = new MapSqlParameterSource("id", permitId).addValue("site", siteId).addValue("lot", lotId)
+                .addValue("me", CurrentUser.idOrNull()).addValue("statuses", LINKABLE_STATUSES);
+        int changed = jdbc.update("""
+                UPDATE licence.felling_permits SET site_id = COALESCE(site_id, :site), updated_at = now(), updated_by = :me
+                 WHERE id = :id AND status IN (:statuses) AND (site_id IS NULL OR site_id = :site)""", p);
+        if (changed == 0) {
+            throw new ApiException(PermitErrorCode.NOT_EDITABLE, "Felling permit " + permitId + " can't take lots from this site");
+        }
+        int added = jdbc.update("""
+                INSERT INTO licence.permit_lots (permit_id, lot_id, created_by, updated_by)
+                SELECT :id, :lot, :me, :me WHERE NOT EXISTS (SELECT 1 FROM licence.permit_lots WHERE permit_id = :id AND lot_id = :lot)""", p);
+        if (added > 0) {
+            audit.record("LINK_LOT", TABLE, permitId, null, Map.of("lotId", lotId, "siteId", siteId));
+        }
+    }
+
     /** BR-06: felling, transport or a work order needs an ACTIVE permit whose period covers {@code onDate}. */
     @Transactional(readOnly = true)
     public PermitRef requireActiveOn(Long permitId, LocalDate onDate) {

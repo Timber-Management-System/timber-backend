@@ -13,6 +13,7 @@ import lk.timbertrack.core.web.PageQuery;
 import lk.timbertrack.core.web.PageResponse;
 import lk.timbertrack.finance.fr47_wages.api.dto.WorkerRequest;
 import lk.timbertrack.finance.fr47_wages.api.dto.WorkerResponse;
+import lk.timbertrack.finance.fr47_wages.service.WageAccess;
 import lk.timbertrack.finance.fr47_wages.service.WorkerService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
@@ -44,16 +45,16 @@ public class WorkerController {
     }
 
     @GetMapping
-    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.READ)
-    @Operation(summary = "List workers", description = "1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
+    @Operation(summary = "List workers", description = "Wage readers only (finance or Auditor). 1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
     public PageResponse<WorkerResponse> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
+        WageAccess.requireReader();
         return service.list(page, params);
     }
 
     @GetMapping("/{id}")
-    @RequirePermission(area = Area.INVOICES_PAYMENTS, action = Action.READ)
-    @Operation(summary = "Get one worker")
+    @Operation(summary = "Get one worker", description = "Wage readers only (finance or Auditor).")
     public WorkerResponse get(@PathVariable Long id) {
+        WageAccess.requireReader();
         return service.get(id);
     }
 
