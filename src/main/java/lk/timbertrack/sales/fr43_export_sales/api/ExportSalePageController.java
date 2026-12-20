@@ -2,6 +2,7 @@ package lk.timbertrack.sales.fr43_export_sales.api;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.io.IOException;
 import java.util.Map;
 import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
@@ -14,7 +15,13 @@ import lk.timbertrack.sales.fr43_export_sales.api.dto.ExportSaleInput;
 import lk.timbertrack.sales.fr43_export_sales.api.dto.ExportSaleView;
 import lk.timbertrack.sales.fr43_export_sales.service.ExportSalePageService;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,7 +31,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * FR-43 Export sales as the page uses them. Every change answers with the whole order and its document checklist.
@@ -86,6 +95,27 @@ public class ExportSalePageController {
         return service.upload(id, docType, body);
     }
 
+    @PostMapping(path = "/{id}/documents/{docType}/file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequirePermission(area = Area.CUSTOMERS_SALES, action = Action.UPDATE)
+    @Operation(summary = "Upload or replace a document with its file", description = "multipart: file (PDF, PNG, JPEG or WEBP) and number. "
+            + "422 FILE_TYPE_NOT_ALLOWED, 413 FILE_TOO_LARGE; during a revision only the listed documents (409 DOCUMENT_LOCKED).")
+    public ExportSaleView uploadFile(@PathVariable Long id, @PathVariable String docType, @RequestPart("file") MultipartFile file,
+            @RequestParam("number") String number) throws IOException {
+        return service.uploadFile(id, docType, number, file);
+    }
+
+    @GetMapping("/{id}/documents/{docType}/file")
+    @RequirePermission(area = Area.CUSTOMERS_SALES, action = Action.READ)
+    @Operation(summary = "The stored file of a document", description = "Shown inline for the preview. 409 DOCUMENT_NOT_UPLOADED.")
+    public ResponseEntity<Resource> file(@PathVariable Long id, @PathVariable String docType) {
+        ExportSalePageService.DocumentFile file = service.documentFile(id, docType);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(file.fileName()).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(new FileSystemResource(file.path()));
+    }
+
     @PostMapping("/{id}/documents/{docType}/remove")
     @RequirePermission(area = Area.CUSTOMERS_SALES, action = Action.UPDATE)
     @Operation(summary = "Remove an uploaded document")
@@ -130,8 +160,9 @@ public class ExportSalePageController {
     }
 
     @PostMapping("/{id}/dispatch")
-    @RequirePermission(area = Area.CUSTOMERS_SALES, action = Action.UPDATE)
-    @Operation(summary = "Mark dispatched", description = "DOCS_READY only; BR-12 again; 422 DISPATCH_BEFORE_ORDER.")
+    @RequirePermission(area = Area.TRANSPORT, action = Action.UPDATE)
+    @Operation(summary = "Mark dispatched (Transport)", description = "Needs TRANSPORT:UPDATE, as the page offers it to Transport. DOCS_READY "
+            + "only; BR-12 again; 422 DISPATCH_BEFORE_ORDER.")
     public ExportSaleView dispatch(@PathVariable Long id, @Validated @RequestBody ExportPageRequests.Dispatch body) {
         return service.dispatch(id, body);
     }

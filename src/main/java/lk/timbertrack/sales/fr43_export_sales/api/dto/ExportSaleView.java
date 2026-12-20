@@ -42,11 +42,13 @@ public record ExportSaleView(
 
     /**
      * status: MISSING or READY (uploaded). verificationStatus: UNVERIFIED, VERIFIED or DEFECTIVE.
-     * requiredBeforeDispatch: BR-12. afterLoading: issued once the vessel is loaded (bill of lading).
+     * requiredBeforeDispatch: BR-12. afterLoading: issued once the vessel is loaded (bill of lading). fileStored: the file
+     * is kept by the server; read it from GET .../{id}/documents/{type}/file.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Document(String type, String number, String issuedBy, String fileName, String mimeType, String fileUrl, String status,
-            String verificationStatus, String defectNote, Instant verifiedAt, boolean requiredBeforeDispatch, Boolean afterLoading) {
+            String verificationStatus, String defectNote, Instant verifiedAt, boolean requiredBeforeDispatch, Boolean afterLoading,
+            Boolean fileStored) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
