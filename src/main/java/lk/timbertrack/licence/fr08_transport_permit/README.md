@@ -15,11 +15,11 @@ Screen S-02.6. No delete (BR-09).
 
 | Method | Path | Action | What it does |
 | --- | --- | --- | --- |
-| GET | /api/v1/licence-permit/transport-permits | READ | Paged; q, status, parent (felling permit number) |
+| GET | /api/v1/licence-permit/transport-permits | READ | Paged; q, status, scope, parent (felling permit number) |
 | GET | /api/v1/licence-permit/transport-permits/form-options | READ | ACTIVE felling permits with quota left, and QR-tagged logs that are still at the site and on no open permit |
 | GET | /api/v1/licence-permit/transport-permits/{id} | READ | One permit with its logs and audit trail |
 | POST | /api/v1/licence-permit/transport-permits | CREATE | `draft` → DRAFT; otherwise PENDING, or ACTIVE with `issueImmediately` (needs APPROVE) |
-| PUT | /api/v1/licence-permit/transport-permits/{id} | UPDATE | Edit a DRAFT or PENDING permit; 409 NOT_EDITABLE otherwise |
+| PUT | /api/v1/licence-permit/transport-permits/{id} | UPDATE | Edit a DRAFT or PENDING permit; 409 NOT_EDITABLE otherwise; optional `version` (409 VERSION_CONFLICT) |
 | POST | /api/v1/licence-permit/transport-permits/{id}/approve | APPROVE | PENDING → ACTIVE; BR-07 (403 SELF_APPROVAL_NOT_ALLOWED); the felling permit is checked again |
 | POST | /api/v1/licence-permit/transport-permits/{id}/reject | APPROVE | PENDING → REJECTED with a reason |
 | POST | /api/v1/licence-permit/transport-permits/{id}/dispatch | TRANSPORT U | Next trip → IN_TRANSIT; 409 NOT_DISPATCHABLE; BR-06 after the last day |
@@ -45,8 +45,8 @@ leaves `approved_by` empty (BR-07 forbids approving your own record); the audit 
 
 ## For other modules
 
-`TransportPermitService.byNumber(no)` and `requireUsable(id, date)`: BR-04, timber moves only under an ACTIVE or
-IN_TRANSIT permit valid on that date (`TRANSPORT_PERMIT_INVALID` otherwise). For FR-20 trips and FR-21 delivery.
+`TransportPermitService.byNumber(no)`, `requireUsable(id, date)` and `checkForTrip(id, date, loadedM3, logCount)`: BR-04, timber moves only under an ACTIVE or
+IN_TRANSIT permit valid on that date and within volume/log limits (`TRANSPORT_PERMIT_INVALID` otherwise). For FR-20 trips and FR-21 delivery.
 
 ## Tables
 
@@ -55,7 +55,7 @@ IN_TRANSIT permit valid on that date (`TRANSPORT_PERMIT_INVALID` otherwise). For
 | `licence.transport_permits` | `TransportPermit` | `domain/TransportPermit.java` |
 | `licence.transport_permit_logs` | `TransportPermitLog` | `domain/TransportPermitLog.java` |
 
-Columns added in `V2026_12_15_1500__fr08_transport_permit_fields.sql`.
+Columns added in `V2026_12_14_1000__srs_frontend_alignment.sql`, `V2026_12_15_1500__fr08_transport_permit_fields.sql` and `V2026_12_21_0130__fr08_transport_permit_log_active.sql`.
 
 ## Business rules
 

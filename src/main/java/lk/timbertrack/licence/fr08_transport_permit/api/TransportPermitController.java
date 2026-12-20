@@ -41,10 +41,12 @@ public class TransportPermitController {
 
     @GetMapping
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.READ)
-    @Operation(summary = "List transport permits", description = "q = permit, felling permit, delivery note or vehicle; status; parent = felling permit number.")
-    public PageResponse<TransportPermitView> list(@ParameterObject PageQuery page, @RequestParam(required = false) String status,
-            @RequestParam(required = false) String parent) {
-        return service.list(page, status, parent);
+    @Operation(summary = "List transport permits", description = "q = permit, felling permit, delivery note, vehicle or driver; status; scope; parent = felling permit number.")
+    public PageResponse<TransportPermitView> list(@ParameterObject PageQuery page,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String parent,
+            @RequestParam(required = false) String scope) {
+        return service.list(page, status, parent, scope);
     }
 
     @GetMapping("/form-options")
@@ -81,21 +83,21 @@ public class TransportPermitController {
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
     @Operation(summary = "Approve a pending permit (BR-07: not by the person who recorded it)")
     public TransportPermitView approve(@PathVariable Long id, @Validated @RequestBody(required = false) TransportReasonRequest body) {
-        return service.approve(id, body == null ? null : body.reason());
+        return service.approve(id, body == null ? null : body.reason(), body == null ? null : body.version());
     }
 
     @PostMapping("/{id}/reject")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
     @Operation(summary = "Reject a pending permit with a reason")
     public TransportPermitView reject(@PathVariable Long id, @Validated @RequestBody TransportReasonRequest body) {
-        return service.reject(id, body.reason());
+        return service.reject(id, body.reason(), body.version());
     }
 
     @PostMapping("/{id}/dispatch")
     @RequirePermission(area = Area.TRANSPORT, action = Action.UPDATE)
     @Operation(summary = "Dispatch the next trip (409 NOT_DISPATCHABLE when none is left; BR-06 after the last day)")
-    public TransportPermitView dispatch(@PathVariable Long id) {
-        return service.dispatch(id);
+    public TransportPermitView dispatch(@PathVariable Long id, @Validated @RequestBody(required = false) TransportReasonRequest body) {
+        return service.dispatch(id, body == null ? null : body.version());
     }
 
     @PostMapping("/{id}/adjustments")
