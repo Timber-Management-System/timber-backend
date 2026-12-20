@@ -116,7 +116,9 @@ class AuditLogIntegrationTest extends ApiTestBase {
     // ---- edge cases added for FR-03.2, FR-03.3, FR-03.4 and FR-03.5 ----
 
     private long firstEntryId() {
-        return jdbc.queryForObject("SELECT min(id) FROM admin.audit_log WHERE entity_id = ?", Long.class, entityId);
+        Long id = jdbc.queryForObject("SELECT min(id) FROM admin.audit_log WHERE entity_id = ?", Long.class, entityId);
+        assertThat(id).isNotNull();
+        return id;
     }
 
     @Test
