@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lk.timbertrack.admin.fr58_backup_config.service.SettingsService;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.security.CurrentUser;
@@ -69,11 +70,14 @@ public class TransportTripService {
     private final NamedParameterJdbcTemplate jdbc;
     private final AuditService audit;
     private final ReconciliationService reconciliations;
+    private final SettingsService settings;
 
-    public TransportTripService(NamedParameterJdbcTemplate jdbc, AuditService audit, ReconciliationService reconciliations) {
+    public TransportTripService(NamedParameterJdbcTemplate jdbc, AuditService audit, ReconciliationService reconciliations,
+            SettingsService settings) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.reconciliations = reconciliations;
+        this.settings = settings;
     }
 
     // ---- reading ------------------------------------------------------------------------------------------------
@@ -354,6 +358,7 @@ public class TransportTripService {
                             instant(rs.getTimestamp("created_at")), received, received ? instant(rs.getTimestamp("scanned_at")) : null,
                             received ? rs.getString("scanned_by") : null));
                 });
+        BigDecimal tolerance = settings.transportTolerancePct();
         List<TransportTripView> out = new ArrayList<>();
         for (Head h : heads) {
             List<Log> tripLogs = logs.getOrDefault(h.id(), List.of());
@@ -376,7 +381,7 @@ public class TransportTripService {
             out.add(new TransportTripView(String.valueOf(h.id()), h.tripNo(), text(h.regNo()), text(h.driverName()), text(h.phone()),
                     text(h.permitNo()), origin, destination, origin + " → " + destination, h.departedAt(), h.etaAt(), h.arrivedAt(),
                     h.odometerKm(), h.arrivalNote(), h.receiver(), onTime, pageStatus(h.status(), h.recStatus()),
-                    checkpoints.getOrDefault(h.id(), List.of()), tripLogs, rec));
+                    checkpoints.getOrDefault(h.id(), List.of()), tripLogs, rec, tolerance));
         }
         return out;
     }

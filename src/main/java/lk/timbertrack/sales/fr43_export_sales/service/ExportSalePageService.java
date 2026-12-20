@@ -2,7 +2,9 @@ package lk.timbertrack.sales.fr43_export_sales.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -20,6 +22,8 @@ import lk.timbertrack.businessrules.br07_maker_checker.MakerCheckerRule;
 import lk.timbertrack.businessrules.br12_export_documents.ExportDocumentsRule;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.files.FileStorageService;
+import lk.timbertrack.core.files.StoredFileResponse;
 import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.core.security.CurrentUser;
 import lk.timbertrack.core.time.CompanyClock;
@@ -35,6 +39,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * FR-43 Export sales as the page uses them (/sales/export-sales): the order, its six-document checklist and the steps
@@ -76,12 +81,19 @@ public class ExportSalePageService {
     private final AuditService audit;
     private final ReferenceGenerator references;
     private final ObjectMapper json;
+    private final FileStorageService files;
 
-    public ExportSalePageService(NamedParameterJdbcTemplate jdbc, AuditService audit, ReferenceGenerator references, ObjectMapper json) {
+    public ExportSalePageService(NamedParameterJdbcTemplate jdbc, AuditService audit, ReferenceGenerator references, ObjectMapper json,
+            FileStorageService files) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.references = references;
         this.json = json;
+        this.files = files;
+    }
+
+    /** A stored document file, for the preview and download. */
+    public record DocumentFile(Path path, String fileName, String contentType) {
     }
 
     private record DocType(String type, String issuer, boolean required) {
@@ -200,27 +212,73 @@ public class ExportSalePageService {
 
     // ---- Sales: documents ---------------------------------------------------------------------------------------
 
-    /** Upload or replace one document: READY and waiting for verification. */
+    /**
+     * Record a document without a stored file (its number and file name only). fileUrl is kept only when it is a
+     * lasting http(s) link. The page uploads the file itself through {@link #uploadFile}.
+     */
     @Transactional
     public ExportSaleView upload(Long id, String docType, ExportPageRequests.Upload in) {
         Row row = load(id, true);
         DocType type = docType(docType);
         requireDocumentEditable(row, type.type());
         String url = in.fileUrl() != null && in.fileUrl().matches("(?i)^https?://.*") ? in.fileUrl().trim() : null;
+        saveDocument(id, type, in.number().trim(), in.fileName().trim(), blankToNull(in.mimeType()), url, null);
+        return get(id);
+    }
+
+    /**
+     * Upload or replace one document with its file (PDF, PNG, JPEG or WEBP, checked by {@link FileStorageService}):
+     * READY and waiting for verification. The file is served back only through {@link #documentFile}.
+     */
+    @Transactional
+    public ExportSaleView uploadFile(Long id, String docType, String number, MultipartFile file) throws IOException {
+        Row row = load(id, true);
+        DocType type = docType(docType);
+        requireDocumentEditable(row, type.type());
+        if (!has(number) || number.trim().length() > 64) {
+            throw new ApiException(ExportSaleErrorCode.INVALID_INPUT, "Enter the document number (at most 64 characters)", Map.of("field", "number"));
+        }
+        StoredFileResponse stored = files.store(file);
+        saveDocument(id, type, number.trim(), stored.originalName(), stored.contentType(), null, stored.id());
+        return get(id);
+    }
+
+    /** The stored file of one document of this order (so a file is only read through the order it belongs to). */
+    @Transactional(readOnly = true)
+    public DocumentFile documentFile(Long id, String docType) {
+        load(id, false);
+        DocType type = docType(docType);
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT d.file_id, COALESCE(d.file_name, f.original_name) AS name, f.content_type
+                  FROM sales.export_documents d JOIN admin.files f ON f.id = d.file_id
+                 WHERE d.export_sale_id = :id AND d.doc_type = :type AND d.status = 'READY'
+                """, new MapSqlParameterSource("id", id).addValue("type", type.type()));
+        if (rows.isEmpty()) {
+            throw new ApiException(ExportSaleErrorCode.DOCUMENT_NOT_UPLOADED, type.type() + " has no stored file");
+        }
+        Long fileId = ((Number) rows.get(0).get("file_id")).longValue();
+        return new DocumentFile(files.path(fileId), (String) rows.get(0).get("name"), (String) rows.get(0).get("content_type"));
+    }
+
+    private void saveDocument(Long id, DocType type, String number, String fileName, String mime, String url, Long fileId) {
         jdbc.update("""
                 INSERT INTO sales.export_documents (export_sale_id, doc_type, doc_no, issuer, required, status, verification, file_name, mime_type,
-                                                    file_url, created_by, updated_by)
-                VALUES (:id, :type, :number, :issuer, :required, 'READY', 'UNVERIFIED', :fileName, :mime, :url, :me, :me)
+                                                    file_url, file_id, created_by, updated_by)
+                VALUES (:id, :type, :number, :issuer, :required, 'READY', 'UNVERIFIED', :fileName, :mime, :url, :fileId, :me, :me)
                 ON CONFLICT (export_sale_id, doc_type) DO UPDATE SET doc_no = EXCLUDED.doc_no, status = 'READY', verification = 'UNVERIFIED',
                        defect_note = NULL, verified_at = NULL, verified_by = NULL, file_name = EXCLUDED.file_name, mime_type = EXCLUDED.mime_type,
-                       file_url = EXCLUDED.file_url, updated_at = now(), updated_by = EXCLUDED.updated_by,
+                       file_url = EXCLUDED.file_url, file_id = EXCLUDED.file_id, updated_at = now(), updated_by = EXCLUDED.updated_by,
                        version = sales.export_documents.version + 1
-                """, new MapSqlParameterSource("id", id).addValue("type", type.type()).addValue("number", in.number().trim())
-                .addValue("issuer", type.issuer()).addValue("required", type.required()).addValue("fileName", in.fileName().trim())
-                .addValue("mime", blankToNull(in.mimeType())).addValue("url", url).addValue("me", CurrentUser.idOrNull()));
+                """, new MapSqlParameterSource("id", id).addValue("type", type.type()).addValue("number", number)
+                .addValue("issuer", type.issuer()).addValue("required", type.required()).addValue("fileName", fileName)
+                .addValue("mime", mime).addValue("url", url).addValue("fileId", fileId).addValue("me", CurrentUser.idOrNull()));
         touch(id);
-        record(id, "DOCUMENT_UPLOAD", Map.of("document", type.type(), "number", in.number().trim(), "file", in.fileName().trim()));
-        return get(id);
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("document", type.type());
+        value.put("number", number);
+        value.put("file", fileName);
+        value.put("fileId", fileId);
+        record(id, "DOCUMENT_UPLOAD", value);
     }
 
     @Transactional
@@ -552,8 +610,8 @@ public class ExportSalePageService {
     private Map<Long, List<Document>> documents(List<Long> ids) {
         Map<Long, Map<String, Document>> stored = new LinkedHashMap<>();
         jdbc.query("""
-                SELECT export_sale_id, doc_type, doc_no, issuer, file_name, mime_type, file_url, status, verification, defect_note, verified_at,
-                       required
+                SELECT export_sale_id, doc_type, doc_no, issuer, file_name, mime_type, file_url, file_id, status, verification, defect_note,
+                       verified_at, required
                   FROM sales.export_documents WHERE export_sale_id IN (:ids) ORDER BY id
                 """, new MapSqlParameterSource("ids", ids), rs -> {
                     String type = rs.getString("doc_type");
@@ -561,7 +619,8 @@ public class ExportSalePageService {
                             rs.getString("doc_no"), rs.getString("issuer"), rs.getString("file_name"), rs.getString("mime_type"),
                             rs.getString("file_url"), rs.getString("status"), rs.getString("verification") == null ? "UNVERIFIED"
                                     : rs.getString("verification"), rs.getString("defect_note"), instant(rs.getTimestamp("verified_at")),
-                            rs.getBoolean("required"), "BILL_OF_LADING".equals(type) ? Boolean.TRUE : null));
+                            rs.getBoolean("required"), "BILL_OF_LADING".equals(type) ? Boolean.TRUE : null,
+                            rs.getObject("file_id") != null ? Boolean.TRUE : null));
                 });
         Map<Long, List<Document>> out = new LinkedHashMap<>();
         for (Long id : ids) {
@@ -569,7 +628,7 @@ public class ExportSalePageService {
             List<Document> list = new ArrayList<>();
             for (DocType d : DOC_TYPES) {
                 list.add(mine.getOrDefault(d.type(), new Document(d.type(), null, d.issuer(), null, null, null, d.required() ? "MISSING" : "PENDING",
-                        "UNVERIFIED", null, null, d.required(), "BILL_OF_LADING".equals(d.type()) ? Boolean.TRUE : null)));
+                        "UNVERIFIED", null, null, d.required(), "BILL_OF_LADING".equals(d.type()) ? Boolean.TRUE : null, null)));
             }
             mine.values().stream().filter(doc -> DOC_TYPES.stream().noneMatch(d -> d.type().equals(doc.type()))).forEach(list::add);
             out.put(id, list);

@@ -1,5 +1,9 @@
 package lk.timbertrack.sales.fr43_export_sales;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -7,10 +11,12 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import lk.timbertrack.core.time.CompanyClock;
 import lk.timbertrack.support.ApiTestBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
 
 /**
  * FR-43 export sales as the page uses them: Sales records the order and uploads the documents, the approver verifies,
@@ -23,12 +29,14 @@ class ExportSalePageIntegrationTest extends ApiTestBase {
 
     private long sales;
     private long approver;
+    private long transport;
     private final LocalDate today = CompanyClock.today();
 
     @BeforeEach
     void users() {
         sales = createUser("SALES");
         approver = createUser("MANAGEMENT");
+        transport = createUser("TRANSPORT");
         signInAsUser(sales);
     }
 
@@ -151,14 +159,48 @@ class ExportSalePageIntegrationTest extends ApiTestBase {
                 .andExpect(jsonPath("$.orderStatus").value("DOCS_READY"))
                 .andExpect(jsonPath("$.decisionReason").value("All documents in order"));
 
-        signInAsUser(sales);
+        // Transport marks it dispatched (Sales may not).
+        call(postJson(BASE + "/{id}/dispatch", Map.of("dispatchDate", today.toString()), id)).andExpect(status().isForbidden());
+        signInAsUser(transport);
         call(postJson(BASE + "/{id}/dispatch", Map.of("dispatchDate", today.minusDays(1).toString()), id))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("DISPATCH_BEFORE_ORDER"));
         call(postJson(BASE + "/{id}/dispatch", Map.of("dispatchDate", today.toString(), "note", "Seal 44871"), id)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.orderStatus").value("DISPATCHED"))
                 .andExpect(jsonPath("$.dispatchDate").value(today.toString()))
                 .andExpect(jsonPath("$.dispatchNote").value("Seal 44871"));
+        signInAsUser(sales);
         call(putJson(BASE + "/{id}", order(false), id)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_EDITABLE"));
+    }
+
+    @Test
+    void anUploadedFileIsStoredAndServedBackForThePreview() throws Exception {
+        String id = create(false);
+        byte[] pdf = ("%PDF-1.4\n" + UUID.randomUUID() + "\n%%EOF").getBytes();
+        call(multipart(BASE + "/{id}/documents/{type}/file", id, "EXPORT_PERMIT")
+                .file(new MockMultipartFile("file", "permit.pdf", "application/pdf", pdf)).param("number", "EP-2026-14"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.documents[0].status").value("READY"))
+                .andExpect(jsonPath("$.documents[0].number").value("EP-2026-14"))
+                .andExpect(jsonPath("$.documents[0].fileName").value("permit.pdf"))
+                .andExpect(jsonPath("$.documents[0].mimeType").value("application/pdf"))
+                .andExpect(jsonPath("$.documents[0].fileStored").value(true))
+                .andExpect(jsonPath("$.documents[1].fileStored").doesNotExist());
+        call(get(BASE + "/{id}/documents/{type}/file", id, "EXPORT_PERMIT")).andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("inline")))
+                .andExpect(content().bytes(pdf));
+        call(get(BASE + "/{id}/documents/{type}/file", id, "PACKING_LIST")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOCUMENT_NOT_UPLOADED"));
+
+        // Only PDF and images are kept.
+        call(multipart(BASE + "/{id}/documents/{type}/file", id, "PACKING_LIST")
+                .file(new MockMultipartFile("file", "list.txt", "text/plain", "just text".getBytes())).param("number", "PL-1"))
+                .andExpect(jsonPath("$.code").value("FILE_TYPE_NOT_ALLOWED"));
+
+        // Removing the document forgets the file.
+        call(postJson(BASE + "/{id}/documents/{type}/remove", Map.of(), id, "EXPORT_PERMIT")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.documents[0].status").value("MISSING"))
+                .andExpect(jsonPath("$.documents[0].fileStored").doesNotExist());
     }
 
     @Test

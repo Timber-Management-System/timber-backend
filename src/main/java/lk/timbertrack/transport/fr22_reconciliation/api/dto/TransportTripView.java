@@ -9,6 +9,8 @@ import java.util.List;
  * A trip as the FR-22 arrival and reconciliation page shows it (frontend TransportTrip). status is derived from the
  * trip and its reconciliation: IN_TRANSIT, ARRIVED_PENDING (arrived, not reconciled), DISCREPANCY_FLAGGED (BR-11
  * outside tolerance) or RECONCILED_MATCHED (within tolerance, or a flagged difference that was approved).
+ * volumeTolerancePct: the BR-11 volume tolerance the server reconciles with (admin setting, FR-58); any missing log
+ * also flags the trip.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record TransportTripView(
@@ -31,7 +33,8 @@ public record TransportTripView(
         String status,
         List<Checkpoint> checkpoints,
         List<Log> logs,
-        Reconciliation reconciliation) {
+        Reconciliation reconciliation,
+        BigDecimal volumeTolerancePct) {
 
     /** kind: ORIGIN, CHECKPOINT_1, CHECKPOINT_2 or DESTINATION. status: PENDING, ACTIVE (the next to pass) or PASSED. */
     @JsonInclude(JsonInclude.Include.NON_NULL)

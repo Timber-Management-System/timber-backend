@@ -32,7 +32,9 @@ class TransportTripIntegrationTest extends TransportTestBase {
                 .andExpect(jsonPath("$.checkpoints[1].status").value("ACTIVE"))
                 .andExpect(jsonPath("$.logs.length()").value(3))
                 .andExpect(jsonPath("$.logs[0].received").value(false))
-                .andExpect(jsonPath("$.reconciliation").doesNotExist()));
+                .andExpect(jsonPath("$.reconciliation").doesNotExist())
+                // BR-11 tolerance from the settings (2% by default), for the page's live check.
+                .andExpect(jsonPath("$.volumeTolerancePct").value(2.0)));
         String checkpoint = trip.get("checkpoints").get(1).get("id").asText();
 
         call(postJson(BASE + "/{id}/checkpoints/{cp}/pass", Map.of("officerName", "Officer Bandara", "gpsCoords", "7.29, 80.63"), tripId,
