@@ -30,7 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class OfflineCaptureExtrasService {
 
     private static final String PERMITS = """
-            SELECT p.id, p.permit_no, p.site_id, p.valid_from, p.expires_on, p.quota_type, p.quota_trees, p.total_quota_m3
+            SELECT p.id, p.permit_no, p.site_id, p.valid_from, p.expires_on, p.quota_type, p.quota_trees, p.total_quota_m3,
+                   GREATEST(COALESCE(p.total_quota_m3, 0) - (SELECT COALESCE(sum(e.volume_m3), 0) FROM licence.felling_entries e
+                                                             WHERE e.permit_id = p.id AND e.status = 'APPROVED'), 0) AS quota_left_m3
               FROM licence.felling_permits p
              WHERE p.status = 'ACTIVE'
                AND (p.valid_from IS NULL OR p.valid_from <= :today)
@@ -55,7 +57,7 @@ public class OfflineCaptureExtrasService {
              ORDER BY t.lot_id, t.tag_no, t.id""";
 
     private static final String SPECIES = """
-            SELECT id, code, common_name, is_protected, allowed_grades::text AS allowed_grades
+            SELECT id, code, common_name, is_protected, allowed_grades::text AS allowed_grades, name_si, name_ta
               FROM admin.species WHERE active ORDER BY lower(common_name), id""";
 
     private static final String VOLUME_SETTINGS = """
@@ -105,7 +107,7 @@ public class OfflineCaptureExtrasService {
             permits.add(new OfflineReferenceResponse.Permit(id, (String) r.get("permit_no"), toLong(r.get("site_id")),
                     toDate(r.get("valid_from")), toDate(r.get("expires_on")), (String) r.get("quota_type"),
                     r.get("quota_trees") == null ? null : ((Number) r.get("quota_trees")).intValue(), (BigDecimal) r.get("total_quota_m3"),
-                    lotIdsByPermit.getOrDefault(id, List.of())));
+                    lotIdsByPermit.getOrDefault(id, List.of()), (BigDecimal) r.get("quota_left_m3")));
         }
 
         List<OfflineReferenceResponse.Tree> trees = lots.isEmpty() ? List.of()
@@ -116,7 +118,7 @@ public class OfflineCaptureExtrasService {
 
         List<OfflineReferenceResponse.Species> species = jdbc.query(SPECIES, (rs, i) -> new OfflineReferenceResponse.Species(
                 rs.getLong("id"), rs.getString("code"), rs.getString("common_name"), rs.getBoolean("is_protected"),
-                grades(rs.getString("allowed_grades"))));
+                grades(rs.getString("allowed_grades")), rs.getString("name_si"), rs.getString("name_ta")));
 
         OfflineReferenceResponse.VolumeSettings volume = jdbc.query(VOLUME_SETTINGS, p, (rs, i) -> new OfflineReferenceResponse.VolumeSettings(
                 rs.getString("formula"), rs.getBigDecimal("bark_allowance_pct"), (Integer) rs.getObject("rounding_scale", Integer.class),

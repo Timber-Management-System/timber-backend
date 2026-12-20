@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import lk.timbertrack.businessrules.br07_maker_checker.MakerCheckerRule;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
 import lk.timbertrack.core.error.ApiException;
@@ -40,13 +41,15 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
     private final ReferenceGenerator references;
     private final SafetyIncidentEventRepository safetyIncidentEventRepository;
     private final FieldRecordChecks checks;
+    private final FieldRecordLookups lookups;
 
     public SafetyIncidentService(SafetyIncidentRepository repository, AuditService audit, ReferenceGenerator references,
-            SafetyIncidentEventRepository safetyIncidentEventRepository, FieldRecordChecks checks) {
+            SafetyIncidentEventRepository safetyIncidentEventRepository, FieldRecordChecks checks, FieldRecordLookups lookups) {
         super(repository, audit);
         this.references = references;
         this.safetyIncidentEventRepository = safetyIncidentEventRepository;
         this.checks = checks;
+        this.lookups = lookups;
     }
 
     @Override
@@ -65,8 +68,9 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
     }
 
     @Override
-    protected SafetyIncidentResponse toResponse(SafetyIncident entity) {
-        return SafetyIncidentMapper.toResponse(entity);
+    protected SafetyIncidentResponse toResponse(SafetyIncident e) {
+        return SafetyIncidentMapper.toResponse(e, lookups.names(e.getWorkOrderId(), e.getReportedBy(), null, null, null),
+                e.getId() == null ? List.of() : lookups.incidentHistory(e.getId()));
     }
 
     @Override
@@ -127,9 +131,9 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
      */
     @Transactional
     public SafetyIncidentResponse investigate(Long id, ActionRequest body) {
-        SafetyIncidentResponse out = transition(id, body, "investigate", Set.of("REPORTED"), "UNDER_INVESTIGATION", false, e -> { });
+        transition(id, body, "investigate", Set.of("REPORTED"), "UNDER_INVESTIGATION", false, e -> { });
         addHistory(id, "INVESTIGATE", body.reason());
-        return out;
+        return toResponse(load(id));             // with the new history row
     }
 
     /**
@@ -139,9 +143,9 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
     @Transactional
     public SafetyIncidentResponse requireAction(Long id, ActionRequest body) {
         requireReason(body);
-        SafetyIncidentResponse out = transition(id, body, "require-action", Set.of("UNDER_INVESTIGATION"), "ACTION_REQUIRED", false, e -> { });
+        transition(id, body, "require-action", Set.of("UNDER_INVESTIGATION"), "ACTION_REQUIRED", false, e -> { });
         addHistory(id, "REQUIRE_ACTION", body.reason());
-        return out;
+        return toResponse(load(id));             // with the new history row
     }
 
     /**
@@ -151,9 +155,9 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
     @Transactional
     public SafetyIncidentResponse resolve(Long id, ActionRequest body) {
         requireReason(body);
-        SafetyIncidentResponse out = transition(id, body, "resolve", Set.of("UNDER_INVESTIGATION", "ACTION_REQUIRED"), "RESOLVED", false, e -> { });
+        transition(id, body, "resolve", Set.of("UNDER_INVESTIGATION", "ACTION_REQUIRED"), "RESOLVED", false, e -> { });
         addHistory(id, "RESOLVE", body.reason());
-        return out;
+        return toResponse(load(id));             // with the new history row
     }
 
     /**
@@ -162,9 +166,13 @@ public class SafetyIncidentService extends CrudService<SafetyIncident, SafetyInc
      */
     @Transactional
     public SafetyIncidentResponse close(Long id, ActionRequest body) {
-        SafetyIncidentResponse out = transition(id, body, "close", Set.of("RESOLVED"), "CLOSED", false, e -> { });
+        SafetyIncident current = load(id);
+        if ("RESOLVED".equals(current.getStatus())) {
+            MakerCheckerRule.check(current.getReportedBy(), CurrentUser.requireId());      // BR-07: not the reporter
+        }
+        transition(id, body, "close", Set.of("RESOLVED"), "CLOSED", false, e -> { });
         addHistory(id, "CLOSE", body.reason());
-        return out;
+        return toResponse(load(id));             // with the new history row
     }
 
     /** One history row for a status change, written in the same transaction as the change. */
