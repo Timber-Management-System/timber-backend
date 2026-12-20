@@ -3,6 +3,7 @@ package lk.timbertrack.core.security;
 import lk.timbertrack.core.config.AppProperties;
 import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.web.JsonErrorWriter;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -94,8 +95,12 @@ public class SecurityConfig {
     @Bean
     CorsConfigurationSource corsConfigurationSource(AppProperties props) {
         CorsConfiguration cors = new CorsConfiguration();
-        cors.setAllowedOrigins(props.cors().allowedOrigins());
-        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
+        List<String> origins = new ArrayList<>(props.cors().allowedOrigins());
+        if (Boolean.TRUE.equals(props.cors().allowLocalhost())) {
+            origins.addAll(List.of("http://localhost:[*]", "http://127.0.0.1:[*]"));
+        }
+        cors.setAllowedOriginPatterns(origins);
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Content-Type", "Accept", "X-XSRF-TOKEN", "Idempotency-Key", "X-Request-Id"));
         cors.setExposedHeaders(List.of("X-Trace-Id"));
         cors.setAllowCredentials(true);

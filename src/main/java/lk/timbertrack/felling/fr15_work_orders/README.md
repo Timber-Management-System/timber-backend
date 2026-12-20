@@ -3,89 +3,76 @@
 | | |
 | --- | --- |
 | Package | `src/main/java/lk/timbertrack/felling/fr15_work_orders` |
-| Java package | `lk.timbertrack.felling.fr15_work_orders` |
 | Frontend folder | `src/modules/felling/fr-15-work-orders` in timber-frontend |
-| Branch | `feature/fr-15-work-orders` |
-| Owner (week plan) | D08 |
 | Permission area | `TREES_FELLING` |
+| Screen | S-04.1 Felling work orders |
 
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
+A work order says which felling team fells which lot, on what date, with what equipment, how many trees, and who
+coordinates it. It goes PLANNED → IN_PROGRESS (start) → COMPLETED, or is CANCELLED with a reason. Nothing is deleted
+(BR-09); every change is kept in the order's history and in the audit log.
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/felling/work-orders | READ | Paged list, newest scheduled date first. Filters: `q`, `status`, `teamId`, `siteLotId`, `from`, `to` |
+| GET | /api/v1/felling/work-orders/form-options | READ | Open lots with their current permit (`ready` = BR-06 passes), active teams, coordinators, equipment |
+| GET | /api/v1/felling/work-orders/{id} | READ | One order with equipment and history |
+| POST | /api/v1/felling/work-orders | CREATE | Plan an order |
+| PUT | /api/v1/felling/work-orders/{id} | UPDATE | Change a PLANNED or IN_PROGRESS order (send `version`) |
+| POST | /api/v1/felling/work-orders/{id}/start | UPDATE | PLANNED → IN_PROGRESS, optional `note` |
+| POST | /api/v1/felling/work-orders/{id}/complete | UPDATE | IN_PROGRESS → COMPLETED, optional `note` |
+| POST | /api/v1/felling/work-orders/{id}/cancel | APPROVE | PLANNED / IN_PROGRESS → CANCELLED, `note` = reason (10+ characters) |
+| GET | /api/v1/felling/work-orders/{id}/trees | READ | Trees on the order |
+| POST | /api/v1/felling/work-orders/{id}/trees | UPDATE | Put an approved tree of the lot on the order: `{ "treeId": "<tag or id>" }` |
+| GET | /api/v1/felling/teams | READ | Active teams (`includeInactive=true` for all) |
+| GET | /api/v1/felling/teams/{code} | READ | One team |
+| POST | /api/v1/felling/teams | APPROVE | Add a team |
+| PUT | /api/v1/felling/teams/{code} | APPROVE | Change a team or make it inactive |
+| GET | /api/v1/felling/coordinators | READ | Names of people who can coordinate felling or lead a team |
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/felling/work-orders | TREES_FELLING.READ | Works | List felling.work_orders (paging, filters, sort, q) |
-| GET | /api/v1/felling/work-orders/{id} | TREES_FELLING.READ | Works | Get one row |
-| POST | /api/v1/felling/work-orders | TREES_FELLING.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/felling/work-orders/{id} | TREES_FELLING.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/felling/work-orders/{id}/start | TREES_FELLING.UPDATE | Works + TODO checks | PLANNED → IN_PROGRESS. Start felling. BR-06: the felling permit must be ACTIVE and not expired. |
-| POST | /api/v1/felling/work-orders/{id}/complete | TREES_FELLING.UPDATE | Works + TODO checks | IN_PROGRESS → COMPLETED. Mark the work order complete. |
-| POST | /api/v1/felling/work-orders/{id}/cancel | TREES_FELLING.APPROVE | Works + TODO checks | PLANNED/IN_PROGRESS → CANCELLED. Cancel with a reason. |
-| GET | /api/v1/felling/work-orders/{id}/trees | TREES_FELLING.READ | Works | List felling.work_order_trees |
-| POST | /api/v1/felling/work-orders/{id}/trees | TREES_FELLING.UPDATE | Works + TODO checks | Add a felling.work_order_trees row |
-| GET | /api/v1/felling/work-orders/{id}/equipment | TREES_FELLING.READ | Works | List felling.work_order_equipment |
-| POST | /api/v1/felling/work-orders/{id}/equipment | TREES_FELLING.UPDATE | Works + TODO checks | Add a felling.work_order_equipment row |
-| GET | /api/v1/felling/work-orders/{id}/events | TREES_FELLING.READ | Works | List felling.work_order_events |
-| POST | /api/v1/felling/work-orders/{id}/events | TREES_FELLING.UPDATE | Works + TODO checks | Add a felling.work_order_events row |
-| GET | /api/v1/felling/teams | TREES_FELLING.READ | Works | List felling.teams (paging, filters, sort, q) |
-| GET | /api/v1/felling/teams/{id} | TREES_FELLING.READ | Works | Get one row |
-| POST | /api/v1/felling/teams | TREES_FELLING.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/felling/teams/{id} | TREES_FELLING.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| GET | /api/v1/felling/coordinators | TREES_FELLING.READ | 501 TODO | Users who can lead a felling team (for the team leader dropdown). |
+Work order body (`WorkOrderInput`):
 
-## Tables owned by this FR
-
-| Table | Entity | File |
-| --- | --- | --- |
-| `felling.work_orders` | `WorkOrder` | `domain/WorkOrder.java` |
-| `felling.work_order_trees` | `WorkOrderTree` | `domain/WorkOrderTree.java` |
-| `felling.work_order_equipment` | `WorkOrderEquipment` | `domain/WorkOrderEquipment.java` |
-| `felling.work_order_events` | `WorkOrderEvent` | `domain/WorkOrderEvent.java` |
-| `felling.teams` | `Team` | `domain/Team.java` |
-
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__felling_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
-
-## Business rules
-
-- **BR-02** protected species need an approval reference before felling: `businessrules/br02_protected_species/ProtectedSpeciesRule.java`
-- **BR-06** expired or suspended licences and permits block new work: `businessrules/br06_expired_licence_block/ExpiredLicenceBlockRule.java`
-
-Call the rule class from your service. Never copy its logic.
-
-## Your TODO list
-
-- [ ] `service/WorkOrderService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/WorkOrderService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/WorkOrderService.java` → `start`: call BR-06 before the status changes. Start felling. BR-06: the felling permit must be ACTIVE and not expired.
-- [ ] `service/WorkOrderService.java` → `complete`: Mark the work order complete.
-- [ ] `service/WorkOrderService.java` → `cancel`: Cancel with a reason.
-- [ ] `service/WorkOrderService.java` → `addWorkOrderTree`: check the parent status allows new trees.
-- [ ] `service/WorkOrderService.java` → `addWorkOrderEquipment`: check the parent status allows new equipment.
-- [ ] `service/WorkOrderService.java` → `addWorkOrderEvent`: check the parent status allows new events.
-- [ ] `service/TeamService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/TeamService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/WorkOrdersExtrasService.java` → `coordinators` (now 501): Users who can lead a felling team (for the team leader dropdown). Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/felling/fr15_work_orders/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-15)` and `NotImplementedYetException`.
-
-## Folder layout
-
-```
-fr15_work_orders/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
+```json
+{ "scheduledDate": "2026-12-20", "siteLotId": 4, "teamId": "TEAM-A", "coordinator": "Asela Silva",
+  "equipment": ["Chainsaw", "Skidder"], "targetTrees": 10, "notes": "Dry-season road only", "version": 0 }
 ```
 
-## Done when
+The response (`WorkOrderView`) matches the frontend's `FellingWorkOrder`: `workOrderId` (WO-yyyy-nnnnnn), `permitId`
+(the permit number), `siteLot`, `latitude` / `longitude`, `teamName`, `teamLeader`, `equipment`, `assignedTrees`,
+`cancelReason`, `history` and `version`.
 
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/felling/fr-15-work-orders` works against your endpoints.
+## Rules
+
+- **BR-06**: planning an order, or re-planning a PLANNED one, needs the lot's current felling permit to be ACTIVE and
+  not expired; so does starting it (`ExpiredLicenceBlockRule`, error `PERMIT_NOT_VALID`). A lot without a permit gives
+  `NO_PERMIT`. The permit is copied onto the order when it is saved.
+- A new order can't be scheduled in the past; a planned one can't be moved into the past.
+- Closed lots (FR-10) can't get work orders (`LOT_CLOSED`). Once started, the lot can't change (`LOT_LOCKED`).
+- Team: active team, by code or id (`UNKNOWN_TEAM`). Coordinator: an active user whose role may update felling work,
+  not ADMIN (`UNKNOWN_COORDINATOR`). Equipment: from the list in `WorkOrderService.EQUIPMENT` (until FR-18 has a register).
+- Trees: only APPROVED trees of the order's lot (`TREE_NOT_APPROVED`, `TREE_NOT_ON_LOT`), not already on another open
+  order (`TREE_ASSIGNED`), and no more than `targetTrees` (`TARGET_REACHED`). Completing or cancelling releases the
+  trees not felled, so they can go on a new order.
+- A completed or cancelled order can't be changed (`CLOSED`); start / complete / cancel from the wrong status gives
+  `BAD_STATUS`.
+- Teams are never deleted; a team with open orders can't be made inactive (`TEAM_IN_USE`). Inactive teams leave the
+  drop-downs here and in FR-14 replanting.
+
+Error codes are in `service/WorkOrderErrorCode.java`; field errors carry `details.field`.
+
+## For other FRs
+
+- FR-16 felled trees: `WorkOrderService.ref(id)` gives the order's lot, permit, team and status. When a tree is felled
+  against an order, set its `felling.work_order_trees.status` to `FELLED`.
+- FR-14 replanting reads `felling.teams` by SQL (no Java dependency from the site module).
+
+## Tables
+
+`felling.teams` (+ `members`), `felling.work_orders` (+ `lot_id`, `coordinator`, `target_trees`, `cancel_reason`,
+`started_at`, `completed_at`), `felling.work_order_equipment`, `felling.work_order_trees`, `felling.work_order_events`.
+Migration: `V2026_12_16_0900__fr15_work_order_fields.sql`.
+
+## Tests
+
+`src/test/java/lk/timbertrack/felling/fr15_work_orders/WorkOrderIntegrationTest.java`.

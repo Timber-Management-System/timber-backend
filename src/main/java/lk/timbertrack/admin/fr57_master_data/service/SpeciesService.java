@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import lk.timbertrack.admin.fr57_master_data.api.dto.SpeciesInput;
 import lk.timbertrack.admin.fr57_master_data.api.dto.SpeciesSummaryResponse;
@@ -186,6 +187,18 @@ public class SpeciesService {
     }
 
     // ---- for other modules -------------------------------------------------------------------------------------
+
+    /** FR-13: the protected species list sets the BR-02 flag that the survey (FR-11) reads. */
+    @Transactional
+    public void setProtected(Long id, boolean isProtected) {
+        int changed = jdbc.update("""
+                UPDATE admin.species SET is_protected = :p, version = version + 1, updated_at = now(), updated_by = :me
+                 WHERE id = :id AND is_protected <> :p""",
+                new MapSqlParameterSource("id", id).addValue("p", isProtected).addValue("me", CurrentUser.idOrNull()));
+        if (changed > 0) {
+            audit.record("UPDATE", "admin.species", id, Map.of("isProtected", !isProtected), Map.of("isProtected", isProtected));
+        }
+    }
 
     @Transactional(readOnly = true)
     public Optional<SpeciesRef> byId(Long id) {

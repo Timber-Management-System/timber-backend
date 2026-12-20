@@ -17,8 +17,12 @@ public final class PlannedOutputMapper {
                 e.getProduct(),
                 e.getSize(),
                 e.getLengthM(),
+                e.getGrade(),
+                e.getWidthMm(),
+                e.getThicknessMm(),
                 e.getQuantity(),
                 e.getVolumeM3(),
+                e.isVoided(),
                 e.getVersion(),
                 e.getCreatedAt(),
                 e.getCreatedBy(),
@@ -26,22 +30,4 @@ public final class PlannedOutputMapper {
                 e.getUpdatedBy());
     }
 
-    /** Copies the non-null request fields onto the entity (create and partial update). */
-    public static void apply(PlannedOutputRequest r, PlannedOutput e) {
-        if (r.product() != null) {
-            e.setProduct(r.product());
-        }
-        if (r.size() != null) {
-            e.setSize(r.size());
-        }
-        if (r.lengthM() != null) {
-            e.setLengthM(r.lengthM());
-        }
-        if (r.quantity() != null) {
-            e.setQuantity(r.quantity());
-        }
-        if (r.volumeM3() != null) {
-            e.setVolumeM3(r.volumeM3());
-        }
-    }
 }
