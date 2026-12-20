@@ -175,7 +175,10 @@ public class ReplantingService {
         if ("CANCELLED".equals(current.get("status"))) {
             throw new ApiException(ReplantingErrorCode.CANCELLED, "A cancelled job can't be changed");
         }
-        if (in.version() != null && in.version() != ((Number) current.get("version")).longValue()) {
+        if (in.version() == null) {
+            throw invalid("version", "Give the current record version");
+        }
+        if (in.version() != ((Number) current.get("version")).longValue()) {
             throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This record was changed by someone else. Reload it and try again.");
         }
         ReplantingView before = get(id);
@@ -232,6 +235,12 @@ public class ReplantingService {
             }
         }
         if (in.lastCheckDate() != null) {
+            if (!"COMPLETED".equals(in.status())) {
+                throw invalid("lastCheckDate", "Survival is checked once the job is completed");
+            }
+            if (surviving == null) {
+                throw invalid("survivingCount", "Give the surviving seedling count");
+            }
             if (in.lastCheckDate().isAfter(today)) {
                 throw invalid("lastCheckDate", "The check date can't be in the future");
             }

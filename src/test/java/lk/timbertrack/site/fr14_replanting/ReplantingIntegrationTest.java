@@ -89,11 +89,11 @@ class ReplantingIntegrationTest extends ApiTestBase {
         // Survival is only for completed jobs, never more than planted, and needs a check date.
         call(putJson(BASE + "/{id}", job(today.minusDays(30), "COMPLETED", 200, 180, today, "short"), id))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("REASON_REQUIRED"));
-        call(putJson(BASE + "/{id}", job(today.minusDays(30), "IN_PROGRESS", 200, 180, today, "Planting started early"), id))
+        call(putJson(BASE + "/{id}", withVersion(job(today.minusDays(30), "IN_PROGRESS", 200, 180, today, "Planting started early"), planned.get("version").asLong()), id))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.details.field").value("survivingCount"));
-        call(putJson(BASE + "/{id}", job(today.minusDays(30), "COMPLETED", 200, 210, today, "First survival check done"), id))
+        call(putJson(BASE + "/{id}", withVersion(job(today.minusDays(30), "COMPLETED", 200, 210, today, "First survival check done"), planned.get("version").asLong()), id))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.details.field").value("survivingCount"));
-        call(putJson(BASE + "/{id}", job(today.minusDays(30), "COMPLETED", 200, 180, today.minusDays(31), "First survival check done"), id))
+        call(putJson(BASE + "/{id}", withVersion(job(today.minusDays(30), "COMPLETED", 200, 180, today.minusDays(31), "First survival check done"), planned.get("version").asLong()), id))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.details.field").value("lastCheckDate"));
 
         Map<String, Object> done = job(today.minusDays(30), "COMPLETED", 200, 180, today, "First survival check done");
@@ -125,5 +125,51 @@ class ReplantingIntegrationTest extends ApiTestBase {
         // Field teams record jobs; nobody deletes them (no DELETE endpoint, BR-09).
         signInAs("FIELD_TEAM");
         call(postJson(BASE, job(today.plusDays(10), "PLANNED", 20, null, null, null))).andExpect(status().isCreated());
+    }
+
+    private Map<String, Object> withVersion(Map<String, Object> input, long version) {
+        input.put("version", version);
+        return input;
+    }
+
+    @Test
+    void rejectsMissingVersionWithoutChangingRecord() throws Exception {
+        LocalDate today = CompanyClock.today();
+        JsonNode created = body(call(postJson(BASE, job(today, "PLANNED", 100, null, null, null)))
+                .andExpect(status().isCreated()));
+        long id = created.get("id").asLong();
+        Map<String, Object> update = job(today, "PLANNED", 120, null, null, "Correct seedling count");
+        call(putJson(BASE + "/{id}", update, id)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.details.field").value("version"));
+        call(getJson(BASE + "/{id}", id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.treeCount").value(100))
+                .andExpect(jsonPath("$.version").value(created.get("version").asInt()))
+                .andExpect(jsonPath("$.history.length()").value(1));
+        call(putJson(BASE + "/{id}", withVersion(update, created.get("version").asLong()), id))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.treeCount").value(120))
+                .andExpect(jsonPath("$.version").value(created.get("version").asInt() + 1));
+    }
+
+    @Test
+    void requiresConsistentSurvivalCheck() throws Exception {
+        LocalDate today = CompanyClock.today();
+        LocalDate planted = today.minusDays(1);
+        call(postJson(BASE, job(planted, "IN_PROGRESS", 100, null, today, null)))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.details.field").value("lastCheckDate"));
+        call(postJson(BASE, job(planted, "COMPLETED", 100, null, today, null)))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.details.field").value("survivingCount"));
+        call(postJson(BASE, job(planted, "COMPLETED", 100, 80, null, null)))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.details.field").value("lastCheckDate"));
+        JsonNode created = body(call(postJson(BASE, job(planted, "COMPLETED", 100, null, null, null)))
+                .andExpect(status().isCreated()));
+        long id = created.get("id").asLong();
+        long version = created.get("version").asLong();
+        call(putJson(BASE + "/{id}", withVersion(job(planted, "COMPLETED", 100, null, today, "Record survival check"), version), id))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.details.field").value("survivingCount"));
+        JsonNode checked = body(call(putJson(BASE + "/{id}",
+                withVersion(job(planted, "COMPLETED", 100, 0, today, "Record survival check"), version), id))
+                .andExpect(status().isOk()));
+        assertThat(checked.get("survivalPct").decimalValue()).isEqualByComparingTo("0");
     }
 }
