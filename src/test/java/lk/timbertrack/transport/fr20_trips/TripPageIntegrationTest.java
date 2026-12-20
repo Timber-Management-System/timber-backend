@@ -173,6 +173,34 @@ class TripPageIntegrationTest extends ApiTestBase {
                 .andExpect(jsonPath("$.items[*].status").value(org.hamcrest.Matchers.containsInAnyOrder("PLANNED", "IN_TRANSIT")));
     }
 
+    /** FR-21: the delivery note made on dispatch, read by its number. */
+    @Test
+    void dispatchMakesTheDeliveryNote() throws Exception {
+        String noteNo = body(call(postJson("/api/v1/transport/trips", trip(driver, permitNo, logNos, true))).andExpect(status().isCreated()))
+                .get("deliveryNoteNo").asText();
+        call(getJson("/api/v1/transport/delivery-notes/{no}", noteNo)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.noteNo").value(noteNo))
+                .andExpect(jsonPath("$.tripCode").value(startsWith("TRP-")))
+                .andExpect(jsonPath("$.issuedDate").value(CompanyClock.today().toString()))
+                .andExpect(jsonPath("$.permitRef").value(permitNo))
+                .andExpect(jsonPath("$.vehicleNo").value("WP " + tag))
+                .andExpect(jsonPath("$.driverName").value("Driver " + tag))
+                .andExpect(jsonPath("$.originSite").value(site))
+                .andExpect(jsonPath("$.destinationMill").value("Sawmill floor"))
+                .andExpect(jsonPath("$.fellingPermits[0]").value(fellingPermitNo))
+                .andExpect(jsonPath("$.lines.length()").value(3))
+                .andExpect(jsonPath("$.lines[0].position").value(1))
+                .andExpect(jsonPath("$.lines[0].logId").value(logNos.get(0)))
+                .andExpect(jsonPath("$.lines[0].treeId").value("T20-" + tag))
+                .andExpect(jsonPath("$.totalLogs").value(3))
+                // 0.916 + 0.785 + 0.665
+                .andExpect(jsonPath("$.totalVolumeM3").value(2.366));
+        call(getJson("/api/v1/transport/delivery-notes?q={q}", noteNo)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].noteNo").value(noteNo));
+        call(getJson("/api/v1/transport/delivery-notes/{no}", "DN-NOPE")).andExpect(status().isNotFound());
+    }
+
     @Test
     void dispatchChecksAreRepeatedOnTheServer() throws Exception {
         // Expired licence and a felling permit that has lapsed.
