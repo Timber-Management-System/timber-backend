@@ -41,3 +41,7 @@ ALTER TABLE transport.trip_checkpoints
     ADD CONSTRAINT ck_trip_checkpoints_step   CHECK (step_no IS NULL OR step_no >= 1);
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_trip_checkpoints_trip_step ON transport.trip_checkpoints (trip_id, step_no) WHERE step_no IS NOT NULL;
+
+-- FR-22: the name the reconciliation was submitted under (the sawmill clerk at the desk).
+ALTER TABLE transport.reconciliations
+    ADD COLUMN IF NOT EXISTS submitted_by text;
