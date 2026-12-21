@@ -8,7 +8,7 @@ import lk.timbertrack.core.persistence.BaseEntity;
 
 /**
  * Table licence.transport_permit_logs (FR-08 Transport permit).
- * Columns match the Flyway migration in src/main/resources/db/migration. Change both together.
+ * Columns match the Flyway migrations in src/main/resources/db/migration. Change both together.
  * Base columns (id, version, created_*, updated_*) come from {@link BaseEntity}.
  */
 @Entity
@@ -23,6 +23,9 @@ public class TransportPermitLog extends BaseEntity {
 
     @Column(name = "volume_m3", precision = 12, scale = 3)
     private BigDecimal volumeM3;
+
+    @Column(name = "active", nullable = false)
+    private Boolean active = true;
 
     public Long getTransportPermitId() {
         return transportPermitId;
@@ -46,5 +49,13 @@ public class TransportPermitLog extends BaseEntity {
 
     public void setVolumeM3(BigDecimal volumeM3) {
         this.volumeM3 = volumeM3;
+    }
+
+    public Boolean getActive() {
+        return active;
+    }
+
+    public void setActive(Boolean active) {
+        this.active = active;
     }
 }
