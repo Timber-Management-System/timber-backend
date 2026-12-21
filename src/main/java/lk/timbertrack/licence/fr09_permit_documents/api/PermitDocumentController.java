@@ -85,9 +85,13 @@ public class PermitDocumentController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.CREATE)
-    @Operation(summary = "Upload a scan", description = "409 BR06_PERMIT_EXPIRED, 422 CHECKSUM_MISMATCH, 409 NOT_REPLACEABLE; replacesId uploads the next revision.")
-    public PermitDocumentView upload(@RequestPart("file") MultipartFile file, @RequestParam String category, @RequestParam String linkedRef,
-            @RequestParam String title, @RequestParam(required = false) String note, @RequestParam(required = false) Long replacesId,
+    @Operation(summary = "Upload a scan", description = "409 BR06_PERMIT_EXPIRED, 400 INVALID_FILE, 422 CHECKSUM_MISMATCH, 409 NOT_REPLACEABLE; replacesId uploads the next revision.")
+    public PermitDocumentView upload(@RequestPart(value = "file", required = false) MultipartFile file,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String linkedRef,
+            @RequestParam(required = false) String title,
+            @RequestParam(required = false) String note,
+            @RequestParam(required = false) Long replacesId,
             @RequestParam(required = false) String checksumSha256) {
         return service.upload(file, category, linkedRef, title, note, replacesId, checksumSha256);
     }
@@ -96,21 +100,21 @@ public class PermitDocumentController {
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
     @Operation(summary = "Verify a pending document (BR-07: not the uploader)")
     public PermitDocumentView verify(@PathVariable Long id, @Validated @RequestBody(required = false) DocumentDecisionRequest body) {
-        return service.decide(id, true, body == null ? null : body.reason());
+        return service.decide(id, true, body == null ? null : body.reason(), body == null ? null : body.version());
     }
 
     @PostMapping("/{id}/reject")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
     @Operation(summary = "Reject a pending document with a reason (it is kept)")
     public PermitDocumentView reject(@PathVariable Long id, @Validated @RequestBody DocumentDecisionRequest body) {
-        return service.decide(id, false, body.reason());
+        return service.decide(id, false, body.reason(), body.version());
     }
 
     @PostMapping("/{id}/legal-hold")
     @RequirePermission(area = Area.LICENCES_PERMITS, action = Action.APPROVE)
     @Operation(summary = "Place or release a legal hold with a reason")
     public PermitDocumentView legalHold(@PathVariable Long id, @Validated @RequestBody LegalHoldRequest body) {
-        return service.legalHold(id, body.active(), body.reason());
+        return service.legalHold(id, body.active(), body.reason(), body.version());
     }
 
     @PostMapping("/compliance-reports")
