@@ -50,7 +50,7 @@ replaced), LEGAL_HOLD_PLACED, LEGAL_HOLD_RELEASED, GENERATED, DOWNLOADED.
 | --- | --- | --- |
 | `licence.permit_documents` | `PermitDocument` | `domain/PermitDocument.java` |
 
-Columns added in `V2026_12_15_1600__fr09_permit_document_fields.sql`. Files are in `admin.files` (`FileStorageService`).
+Columns added in `V2026_12_14_1000__srs_frontend_alignment.sql` and `V2026_12_15_1600__fr09_permit_document_fields.sql`. Files are in `admin.files` (`FileStorageService`).
 
 ## Open point
 
