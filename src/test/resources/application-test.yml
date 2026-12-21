@@ -2,6 +2,10 @@
 timbertrack:
   jobs:
     enabled: false
+  # FR-56: send each notification e-mail before the request returns, so a test never waits behind e-mails
+  # queued by earlier tests (the app itself keeps sending them in the background).
+  notifications:
+    wait-for-email: true
   backup:
     dir: target/test-backups
     token: test-backup-token

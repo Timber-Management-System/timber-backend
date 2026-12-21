@@ -12,7 +12,7 @@ import lk.timbertrack.core.web.OnUpdate;
 /**
  * Body for create (POST) and update (PUT) of felling.safety_incidents.
  * PUT changes only the fields that are not null, and needs the current {@code version} (409 VERSION_CONFLICT if stale).
- * Server-filled fields (status, approvals, totals, incident_no, audit columns) are not accepted here.
+ * Server-filled fields (status, incident_no, audit columns) are not accepted here.
  */
 public record SafetyIncidentRequest(
         Long workOrderId,
@@ -21,5 +21,9 @@ public record SafetyIncidentRequest(
         @NotBlank(groups = OnCreate.class) @Size(max = 64) String severity,
         @NotBlank(groups = OnCreate.class) @Size(max = 4000) String description,
         @PositiveOrZero Integer injuredCount,
+        @Size(max = 500) String location,
+        @Size(max = 1000) String peopleInvolved,
+        @Size(max = 500) String equipmentInvolved,
+        @Size(max = 4000) String immediateAction,
         @NotNull(groups = OnUpdate.class) Long version) {
 }

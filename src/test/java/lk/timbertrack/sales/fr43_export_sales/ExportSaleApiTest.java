@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.MvcResult;
 @ActiveProfiles("test")
 class ExportSaleApiTest {
 
-    private static final String BASE = "/api/v1/sales/export-sales";
+    private static final String BASE = "/api/v1/sales/export-sales/records";
 
     @Autowired
     MockMvc mvc;

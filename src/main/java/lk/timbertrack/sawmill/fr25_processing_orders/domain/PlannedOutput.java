@@ -24,7 +24,7 @@ public class PlannedOutput extends BaseEntity {
     @Column(name = "size")
     private String size;
 
-    @Column(name = "length_m", precision = 5, scale = 2)
+    @Column(name = "length_m", precision = 6, scale = 3)
     private BigDecimal lengthM;
 
     @Column(name = "quantity")
@@ -32,6 +32,18 @@ public class PlannedOutput extends BaseEntity {
 
     @Column(name = "volume_m3", precision = 12, scale = 3)
     private BigDecimal volumeM3;
+
+    @Column(name = "grade")
+    private String grade;
+
+    @Column(name = "width_mm", precision = 9, scale = 2)
+    private BigDecimal widthMm;
+
+    @Column(name = "thickness_mm", precision = 9, scale = 2)
+    private BigDecimal thicknessMm;
+
+    @Column(name = "voided", nullable = false)
+    private boolean voided;
 
     public Long getOrderId() {
         return orderId;
@@ -80,4 +92,17 @@ public class PlannedOutput extends BaseEntity {
     public void setVolumeM3(BigDecimal volumeM3) {
         this.volumeM3 = volumeM3;
     }
+
+    public String getGrade() { return grade; }
+    public void setGrade(String grade) { this.grade = grade; }
+
+    public BigDecimal getWidthMm() { return widthMm; }
+    public void setWidthMm(BigDecimal widthMm) { this.widthMm = widthMm; }
+
+    public BigDecimal getThicknessMm() { return thicknessMm; }
+    public void setThicknessMm(BigDecimal thicknessMm) { this.thicknessMm = thicknessMm; }
+
+    public boolean isVoided() { return voided; }
+    public void setVoided(boolean voided) { this.voided = voided; }
+
 }

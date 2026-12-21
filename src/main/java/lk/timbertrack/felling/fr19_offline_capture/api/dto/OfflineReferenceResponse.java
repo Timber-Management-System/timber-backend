@@ -21,8 +21,9 @@ public record OfflineReferenceResponse(
         /** The APPROVED volume settings in force today (BR-13 / BR-15), or null when none is approved. */
         VolumeSettings volumeSettings) {
 
+    /** quotaLeftM3 = totalQuotaM3 minus the approved felling entries (FR-06); the server checks it again on sync (BR-01). */
     public record Permit(Long id, String permitNo, Long siteId, LocalDate validFrom, LocalDate expiresOn, String quotaType,
-            Integer quotaTrees, BigDecimal totalQuotaM3, List<Long> lotIds) {
+            Integer quotaTrees, BigDecimal totalQuotaM3, List<Long> lotIds, BigDecimal quotaLeftM3) {
     }
 
     public record Lot(Long id, String lotNo, Long siteId, String siteCode, String siteName, BigDecimal latitude, BigDecimal longitude) {
@@ -32,7 +33,9 @@ public record OfflineReferenceResponse(
             BigDecimal longitude, boolean isProtected) {
     }
 
-    public record Species(Long id, String code, String commonName, boolean isProtected, List<String> allowedGrades) {
+    /** nameSi and nameTa are the Sinhala and Tamil names (FR-57), null when not entered. */
+    public record Species(Long id, String code, String commonName, boolean isProtected, List<String> allowedGrades, String nameSi,
+            String nameTa) {
     }
 
     public record VolumeSettings(String formula, BigDecimal barkAllowancePct, Integer roundingScale, String barkBasis,

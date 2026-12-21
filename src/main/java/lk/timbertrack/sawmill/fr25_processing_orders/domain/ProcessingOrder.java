@@ -41,6 +41,18 @@ public class ProcessingOrder extends BaseEntity implements HasStatus {
     @Column(name = "supervisor_id")
     private Long supervisorId;
 
+    @Column(name = "location_id")
+    private Long locationId;
+
+    @Column(name = "operator_id")
+    private Long operatorId;
+
+    @Column(name = "draft_step")
+    private Short draftStep = 0;
+
+    @Column(name = "cancel_reason")
+    private String cancelReason;
+
     public String getOrderNo() {
         return orderNo;
     }
@@ -106,4 +118,17 @@ public class ProcessingOrder extends BaseEntity implements HasStatus {
     public void setSupervisorId(Long supervisorId) {
         this.supervisorId = supervisorId;
     }
+
+    public Long getLocationId() { return locationId; }
+    public void setLocationId(Long locationId) { this.locationId = locationId; }
+
+    public Long getOperatorId() { return operatorId; }
+    public void setOperatorId(Long operatorId) { this.operatorId = operatorId; }
+
+    public Short getDraftStep() { return draftStep; }
+    public void setDraftStep(Short draftStep) { this.draftStep = draftStep; }
+
+    public String getCancelReason() { return cancelReason; }
+    public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
+
 }

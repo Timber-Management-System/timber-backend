@@ -1,6 +1,9 @@
 package lk.timbertrack.sawmill.fr25_processing_orders.api.dto;
 
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
@@ -14,11 +17,14 @@ import lk.timbertrack.core.web.OnUpdate;
  * Server-filled fields (status, approvals, totals, order_no, audit columns) are not accepted here.
  */
 public record ProcessingOrderRequest(
-        Long machineId,
-        Long speciesId,
-        Long salesOrderId,
+        @Positive Long machineId,
+        @Positive Long speciesId,
+        @Positive Long salesOrderId,
         LocalDate plannedDate,
         @Digits(integer = 9, fraction = 3) @PositiveOrZero BigDecimal targetOutputM3,
-        Long supervisorId,
+        @Positive Long supervisorId,
+        @Positive Long locationId,
+        @Positive Long operatorId,
+        @Min(0) @Max(2) Short draftStep,
         @NotNull(groups = OnUpdate.class) Long version) {
 }

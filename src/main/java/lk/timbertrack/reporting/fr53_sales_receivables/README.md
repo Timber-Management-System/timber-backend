@@ -18,7 +18,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 
 | Method | Path | Permission | State | What it does |
 | --- | --- | --- | --- | --- |
-| GET | /api/v1/reports/sales-receivables | REPORTS.READ | 501 TODO | Sales by period and customer; receivables ageing. |
+| GET | /api/v1/reports/sales-receivables | REPORTS.READ | Works | The customer ledger (customers, invoices with lines, payments with allocations, credit notes, orders). The frontend works out sales totals, ageing buckets and trend. |
 
 ## Tables owned by this FR
 
@@ -35,8 +35,8 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/SalesReceivablesService.java` → `report` (now 501): Sales by period and customer; receivables ageing. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/reporting/fr53_sales_receivables/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/SalesReceivablesService.java` → `report`: returns the shared customer ledger from `SalesLedgerService` (`SalesLedgerView`).
+- [x] Tests: `src/test/java/lk/timbertrack/reporting/fr53_sales_receivables/SalesReceivablesApiTest.java` covers the ledger data and the 403 for a role without `REPORTS.READ`.
 
 Find every place quickly: search the package for `TODO(FR-53)` and `NotImplementedYetException`.
 
