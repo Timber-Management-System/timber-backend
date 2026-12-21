@@ -215,7 +215,7 @@ public class WorkOrderService {
         return out;
     }
 
-    /** Change a PLANNED or IN_PROGRESS order. Once started the lot stays; a planned order can't move into the past. */
+    /** Change a PLANNED or IN_PROGRESS order. The lot stays once started or trees are assigned; a planned order can't move into the past. */
     @Transactional
     public WorkOrderView update(Long id, WorkOrderInput in) {
         Map<String, Object> current = lock(id);
@@ -223,7 +223,10 @@ public class WorkOrderService {
         if (!OPEN.contains(status)) {
             throw new ApiException(WorkOrderErrorCode.CLOSED, "A " + status.toLowerCase(Locale.ROOT) + " work order can't be changed");
         }
-        if (in.version() != null && in.version() != ((Number) current.get("version")).longValue()) {
+        if (in.version() == null) {
+            throw invalid("version", "Give the current work order version");
+        }
+        if (in.version() != ((Number) current.get("version")).longValue()) {
             throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This work order was changed by someone else. Reload it and try again.");
         }
         Long lotId = current.get("lot_id") == null ? null : ((Number) current.get("lot_id")).longValue();
@@ -237,6 +240,10 @@ public class WorkOrderService {
             throw invalid("scheduledDate", "A planned work order can't be moved into the past");
         }
         long assigned = assignedTrees(id);
+        if (lotChanged && assigned > 0) {
+            throw new ApiException(WorkOrderErrorCode.LOT_LOCKED, "The lot can't be changed while trees are assigned",
+                    Map.of("field", "siteLotId"));
+        }
         if (in.targetTrees() < assigned) {
             throw invalid("targetTrees", "The order already has " + assigned + " trees");
         }
