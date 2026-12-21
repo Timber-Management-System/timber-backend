@@ -7,13 +7,12 @@ import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
 import lk.timbertrack.core.security.RequirePermission;
 import lk.timbertrack.core.web.ApiPaths;
-import lk.timbertrack.core.web.OnCreate;
-import lk.timbertrack.core.web.OnUpdate;
 import lk.timbertrack.core.web.PageQuery;
 import lk.timbertrack.core.web.PageResponse;
-import lk.timbertrack.felling.fr16_felled_trees.api.dto.FelledTreeRequest;
-import lk.timbertrack.felling.fr16_felled_trees.api.dto.FelledTreeResponse;
-import lk.timbertrack.felling.fr16_felled_trees.service.FelledTreeService;
+import lk.timbertrack.felling.fr16_felled_trees.api.dto.FelledTreeInput;
+import lk.timbertrack.felling.fr16_felled_trees.api.dto.FelledTreeView;
+import lk.timbertrack.felling.fr16_felled_trees.api.dto.ReasonRequest;
+import lk.timbertrack.felling.fr16_felled_trees.service.FelledTreeRecordService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
@@ -28,47 +27,57 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * FR-16 Felled trees: REST endpoints for felling.felled_trees.
- * Controllers only translate HTTP to service calls. No business logic and no repositories here.
- * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
+ * FR-16 Felled trees: the endpoints the felled trees page uses (see FelledTreeRecordService).
+ * There is no DELETE endpoint on purpose (BR-09): a mistake is corrected with a reason or voided.
  */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/felling/felled-trees")
 @Tag(name = "FR-16 Felled trees")
 public class FelledTreeController {
 
-    private final FelledTreeService service;
+    private final FelledTreeRecordService service;
 
-    public FelledTreeController(FelledTreeService service) {
+    public FelledTreeController(FelledTreeRecordService service) {
         this.service = service;
     }
 
     @GetMapping
     @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "List felled trees", description = "1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
-    public PageResponse<FelledTreeResponse> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
+    @Operation(summary = "List felled trees", description = "Newest felling first. Filters: q, status, siteLotId, treeRecordId, workOrderId, "
+            + "from, to. sort=fellingDate|recordId|volumeM3|status|treeId,asc|desc.")
+    public PageResponse<FelledTreeView> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
         return service.list(page, params);
     }
 
     @GetMapping("/{id}")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "Get one felled tree")
-    public FelledTreeResponse get(@PathVariable Long id) {
+    @Operation(summary = "Get one felled tree with its history")
+    public FelledTreeView get(@PathVariable Long id) {
         return service.get(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.TREES_FELLING, action = Action.CREATE)
-    @Operation(summary = "Create a felled tree", description = "Send an Idempotency-Key header (UUID) so a retried request does not create a second row.")
-    public FelledTreeResponse create(@Validated(OnCreate.class) @RequestBody FelledTreeRequest request) {
+    @Operation(summary = "Record a felled tree", description = "Takes the volume from the lot's permit quota (FR-06, BR-01) and marks the "
+            + "tree FELLED. Send an Idempotency-Key header (UUID) so a retried request does not record it twice.")
+    public FelledTreeView create(@Validated @RequestBody FelledTreeInput request) {
         return service.create(request);
     }
 
     @PutMapping("/{id}")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Update a felled tree", description = "Only non-null fields change. version must match (409 VERSION_CONFLICT if someone saved first).")
-    public FelledTreeResponse update(@PathVariable Long id, @Validated(OnUpdate.class) @RequestBody FelledTreeRequest request) {
-        return service.update(id, request);
+    @Operation(summary = "Correct a felled tree", description = "Needs a reason (10+ characters). A bigger volume takes the extra from the "
+            + "permit quota.")
+    public FelledTreeView correct(@PathVariable Long id, @Validated @RequestBody FelledTreeInput request) {
+        return service.correct(id, request);
+    }
+
+    @PostMapping("/{id}/void")
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
+    @Operation(summary = "Void a felled tree recorded by mistake", description = "Needs a reason (10+ characters). The tree can be felled "
+            + "again; its logs must be voided first (409 HAS_LOGS).")
+    public FelledTreeView voidRecord(@PathVariable Long id, @Validated @RequestBody ReasonRequest request) {
+        return service.voidRecord(id, request.reason());
     }
 }
