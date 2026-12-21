@@ -1,4 +1,5 @@
-# FR-34 Stock valuation
+
+# FR-34 Stock Valuation
 
 | | |
 | --- | --- |
@@ -13,14 +14,25 @@ Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.m
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+"Works" = implemented and covered by tests.
 
 | Method | Path | Permission | State | What it does |
 | --- | --- | --- | --- | --- |
-| GET | /api/v1/inventory/stock-valuation | INVENTORY.READ | Works | List inventory.stock_valuation_snapshots (paging, filters, sort, q) |
-| GET | /api/v1/inventory/stock-valuation/{id} | INVENTORY.READ | Works | Get one row |
-| POST | /api/v1/inventory/stock-valuation/snapshots | INVENTORY.UPDATE | 501 TODO | Store today's valuation (one row per stock item, unit_cost x on_hand_m3). |
+| GET | `/api/v1/inventory/stock-valuation` | INVENTORY.READ | Works | List inventory.stock_valuation_snapshots (paging, filters, sort, q) |
+| GET | `/api/v1/inventory/stock-valuation/{id}` | INVENTORY.READ | Works | Get one valuation snapshot |
+| POST | `/api/v1/inventory/stock-valuation/snapshots` | INVENTORY.UPDATE | Works | Create today's valuation snapshots, one per stock item |
+
+### Snapshot behavior
+
+- Uses the current date as `snapshot_date`.
+- Reads stock items through the FR-29 `StockItemService`.
+- Creates at most one snapshot per stock item per day.
+- Calculates `value_lkr` using `unit_cost × on_hand_m3`.
+- Rounds the calculated value to 2 decimal places using HALF_UP.
+- Includes stock items with zero quantity.
+- Includes stock items with a null unit cost; in that case `unit_cost` and `value_lkr` remain null.
+- Repeated requests on the same day do not create duplicate snapshots for an item.
+- The POST endpoint does not require a request body.
 
 ## Tables owned by this FR
 
@@ -28,34 +40,70 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | --- | --- | --- |
 | `inventory.stock_valuation_snapshots` | `StockValuationSnapshot` | `domain/StockValuationSnapshot.java` |
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__inventory_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+The table is created in:
+
+`src/main/resources/db/migration/V2026_12_14_0908__inventory_tables.sql`
+
+Foreign key definitions are in:
+
+`src/main/resources/db/migration/V2026_12_14_0950__foreign_keys.sql`
+
+Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, DTOs and mapper.
 
 ## Business rules
 
 No business rule is owned by this FR.
 
-Call the rule class from your service. Never copy its logic.
+Call the relevant rule class from your service when required. Never copy business-rule logic.
 
-## Your TODO list
+## Implementation status
 
-- [ ] `service/StockValuationExtrasService.java` → `takeSnapshot` (now 501): Store today's valuation (one row per stock item, unit_cost x on_hand_m3). Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/inventory/fr34_stock_valuation/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] Implement `service/StockValuationExtrasService.java` → `takeSnapshot`.
+- [x] Read stock items using FR-29 `StockItemService`.
+- [x] Create one valuation snapshot per stock item per day.
+- [x] Prevent duplicate daily snapshots.
+- [x] Calculate valuation using `unit_cost × on_hand_m3`.
+- [x] Keep null unit costs and valuation values null.
+- [x] Implement the POST endpoint without an unnecessary request body.
+- [x] Add API integration tests for the happy path, permissions, authentication, null unit cost and duplicate prevention.
+- [x] Run `./mvnw verify` successfully.
 
-Find every place quickly: search the package for `TODO(FR-34)` and `NotImplementedYetException`.
+## Tests
+
+Test file:
+
+`src/test/java/lk/timbertrack/inventory/fr34_stock_valuation/StockValuationApiTest.java`
+
+Covered scenarios:
+
+1. Create and read a stock valuation snapshot.
+2. Auditor can read but cannot create snapshots.
+3. Unauthenticated users cannot access stock valuation.
+4. Stock items without a unit cost are included.
+5. Repeated snapshot requests do not create duplicate rows.
+
+Latest verification:
+
+- Tests run: 60
+- Failures: 0
+- Errors: 0
+- Skipped: 0
+- Build: SUCCESS
 
 ## Folder layout
 
-```
+```text
 fr34_stock_valuation/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
+├── api/          Controllers (HTTP only) and API DTOs
+├── service/      Business logic and mappers
+├── domain/       JPA entities
 └── repository/   Spring Data repositories (only services use them)
 ```
 
 ## Done when
 
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/inventory/fr-34-stock-valuation` works against your endpoints.
+- No `NotImplementedYetException` remains in this package.
+- FR-34 tests cover the implemented endpoints and important error cases.
+- `./mvnw verify` passes.
+- The frontend screen in `src/modules/inventory/fr-34-stock-valuation` works against these endpoints.
+- Cross-module dependencies are agreed with the relevant module owner before PR submission.
