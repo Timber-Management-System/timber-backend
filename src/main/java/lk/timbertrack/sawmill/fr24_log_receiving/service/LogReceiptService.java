@@ -1,6 +1,7 @@
 package lk.timbertrack.sawmill.fr24_log_receiving.service;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -11,7 +12,6 @@ import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
 import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.error.NotFoundException;
-import lk.timbertrack.core.error.NotImplementedYetException;
 import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.core.security.CurrentUser;
@@ -37,7 +37,7 @@ import lk.timbertrack.transport.fr20_trips.service.TripService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** FR-24: validates arriving logs and manages open yard receipts. */
+/** FR-24: validates arriving logs and confirms physical yard receipts. */
 @Service
 public class LogReceiptService extends CrudService<LogReceipt, LogReceiptRequest, LogReceiptResponse> {
 
@@ -164,17 +164,97 @@ public class LogReceiptService extends CrudService<LogReceipt, LogReceiptRequest
         refreshTotals(receipt);
     }
 
-    /** Final confirmation requires the receiving and stock-posting services to complete atomically. */
+    /**
+     * Confirm physical receiving only. CONFIRMED is a hand-off to FR-17 and inventory;
+     * it does not claim that log lifecycle, stock balances or movements have been posted.
+     */
     @Transactional
     public LogReceiptResponse confirm(Long id, ActionRequest body) {
         LogReceipt receipt = lockReceipt(id);
         requireOpen(receipt);
         checkVersion(receipt, body.version());
+        validateYard(receipt.getYardLocationId());
 
-        // TODO(FR-24): after FR-17/FR-31 expose their write contracts, revalidate the full receipt,
-        // mark each log RECEIVED, post its stock movement and transition to COMPLETED in one transaction.
-        // A status-only confirmation would incorrectly show timber as available for processing.
-        throw new NotImplementedYetException("FR-24", "POST /sawmill/log-receiving/{id}/confirm");
+        // Partial receipts and unresolved discrepancies are not supported by this workflow.
+        Set<Long> expected = manifest(receipt.getTripId(), true);
+        List<LogReceiptLine> active = lines.findByReceiptIdAndVoidedFalseOrderByIdAsc(id);
+        if (receipt.getLogsRejected() != null && receipt.getLogsRejected() != 0) {
+            throw validation("Physical rejection must be reconciled before confirmation.");
+        }
+        Set<Long> verified = new HashSet<>();
+        for (LogReceiptLine line : active) {
+            if (!expected.contains(line.getLogId()) || !verified.add(line.getLogId())) {
+                throw conflict("The verified logs no longer match the delivery manifest.");
+            }
+        }
+        if (!verified.equals(expected)) {
+            throw validation("Verify every expected log before confirming the receipt.");
+        }
+
+        var settings = volumeSettings.current();
+        BigDecimal total = ZERO_VOLUME;
+        for (LogReceiptLine line : active) {
+            TimberLogResponse log = timberLogs.get(line.getLogId());
+            if (!RECEIVABLE.contains(log.status())) {
+                throw new ApiException(PlatformErrorCode.INVALID_STATUS,
+                        "The log cannot be received in its current status: " + log.status());
+            }
+            checkTraceability(log);
+            BigDecimal volume = ReceiptVolume.calculate(log, settings);
+            if (!sameNumber(line.getLengthM(), log.lengthM())
+                    || !sameNumber(line.getGirthCm(), log.midGirthCm())
+                    || !sameNumber(line.getVolumeM3(), volume)
+                    || !Objects.equals(line.getGrade(), log.grade())) {
+                throw conflict("The registered measurements changed. Remove and verify the log again: " + log.logNo());
+            }
+            total = total.add(volume);
+        }
+        if (total.precision() - total.scale() > 9) {
+            throw validation("The total receipt volume exceeds the supported range.");
+        }
+
+        LogReceiptResponse before = toResponse(receipt);
+        receipt.setTotalLogs(active.size());
+        receipt.setLogsExpected(expected.size());
+        receipt.setLogsRejected(0);
+        receipt.setTotalM3(total);
+        receipt.setReceivedAt(Instant.now());
+        receipt.setReceivedBy(CurrentUser.requireId());
+        receipt.setStatus("CONFIRMED");
+
+        LogReceiptResponse after = toResponse(receipts.saveAndFlush(receipt));
+        audit.record("CONFIRM", auditName(), id, before, after);
+        return after;
+    }
+
+    /** Immutable physical receipt hand-off for another FR's service. No stock is created here. */
+    @Transactional(readOnly = true)
+    public ConfirmedReceipt confirmedReceipt(Long id) {
+        LogReceipt receipt = load(id);
+        if (!"CONFIRMED".equals(receipt.getStatus()) || receipt.getReceivedAt() == null) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "The physical receipt is not confirmed.");
+        }
+        List<LogReceiptLineResponse> verified = lines.findByReceiptIdAndVoidedFalseOrderByIdAsc(id).stream()
+                .map(LogReceiptLineMapper::toResponse).toList();
+        Set<Long> logIds = new HashSet<>();
+        BigDecimal total = ZERO_VOLUME;
+        for (LogReceiptLineResponse line : verified) {
+            if (line.logId() == null || line.logId() <= 0 || !logIds.add(line.logId())
+                    || line.volumeM3() == null || line.volumeM3().signum() <= 0) {
+                throw conflict("The confirmed receipt contains an invalid verified line.");
+            }
+            total = total.add(line.volumeM3());
+        }
+        if (verified.isEmpty() || receipt.getTotalLogs() == null || receipt.getTotalLogs() != verified.size()
+                || !Objects.equals(receipt.getLogsExpected(), receipt.getTotalLogs())
+                || !Objects.equals(receipt.getLogsRejected(), 0)
+                || !sameNumber(receipt.getTotalM3(), total)) {
+            throw conflict("The confirmed receipt totals do not match its verified lines.");
+        }
+        return new ConfirmedReceipt(toResponse(receipt), List.copyOf(verified));
+    }
+
+    public record ConfirmedReceipt(LogReceiptResponse receipt, List<LogReceiptLineResponse> lines) {
     }
 
     /** Return only verified, non-voided lines for the receiving screen. */
@@ -285,12 +365,19 @@ public class LogReceiptService extends CrudService<LogReceipt, LogReceiptRequest
     }
 
     private Set<Long> manifest(Long tripId) {
+        return manifest(tripId, false);
+    }
+
+    private Set<Long> manifest(Long tripId, boolean confirming) {
         requireId(tripId, "trip");
         TripResponse trip = trips.get(tripId);
         if (!ARRIVED.contains(trip.status())) {
             throw new ApiException(PlatformErrorCode.INVALID_STATUS, "The delivery trip must have arrived first.");
         }
 
+        if (confirming && !"DELIVERED".equals(trip.status())) {
+            throw conflict("Resolve the delivery discrepancy before confirming the receipt.");
+        }
         Set<Long> expected = new HashSet<>();
         for (TripLogResponse row : trips.listLogs(tripId)) {
             if (row.logId() == null || row.logId() <= 0 || !expected.add(row.logId())) {
@@ -349,6 +436,10 @@ public class LogReceiptService extends CrudService<LogReceipt, LogReceiptRequest
         if (id == null || id <= 0) {
             throw validation("Select a valid " + field + ".");
         }
+    }
+
+    private static boolean sameNumber(BigDecimal first, BigDecimal second) {
+        return first == null ? second == null : second != null && first.compareTo(second) == 0;
     }
 
     private static void requireMatch(BigDecimal supplied, BigDecimal registered, String field) {
