@@ -1,6 +1,8 @@
 package lk.timbertrack.admin.fr03_audit_log;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -26,7 +28,7 @@ class AuditLogIntegrationTest extends ApiTestBase {
         actor = createUser("COMPLIANCE");
         insert("CREATE", null, "{\"permitNo\":\"" + code + "\",\"totalQuotaM3\":100,\"status\":\"DRAFT\",\"version\":0}", "2026-11-10T04:00:00Z");
         insert("UPDATE", "{\"permitNo\":\"" + code + "\",\"totalQuotaM3\":100,\"version\":0}",
-                "{\"permitNo\":\"" + code + "\",\"totalQuotaM3\":120,\"version\":1}", "2026-11-11T04:00:00Z");
+            "{\"permitNo\":\"" + code + "\",\"totalQuotaM3\":120,\"version\":1}", "2026-11-11T04:00:00Z");
         insert("APPROVE", "{\"status\":\"PENDING\"}", "{\"status\":\"ACTIVE\",\"reason\":\"=checked by FD\"}", "2026-11-12T04:00:00Z");
     }
 
@@ -89,16 +91,16 @@ class AuditLogIntegrationTest extends ApiTestBase {
     void exportIsCsvWithBomEscapedFormulasAndIsAudited() throws Exception {
         signInAs("ADMIN");
         byte[] bytes = call(get("/api/v1/audit-logs/export?recordId={c}", code))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("attachment")))
-                .andReturn().getResponse().getContentAsByteArray();
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("attachment")))
+            .andReturn().getResponse().getContentAsByteArray();
         String csv = new String(bytes, StandardCharsets.UTF_8);
 
-        assertThat(csv).startsWith("﻿Timestamp (UTC),User,Role");
+        assertThat(csv).startsWith("\uFEFFTimestamp (UTC),User,Role");
         assertThat(csv.split("\r\n")).hasSize(4);
         assertThat(csv).contains("'=checked by FD");
         Integer exports = jdbc.queryForObject("SELECT count(*) FROM admin.audit_log WHERE action = 'EXPORT' AND new_value->>'rows' = '3'",
-                Integer.class);
+            Integer.class);
         assertThat(exports).isPositive();
     }
 
@@ -109,6 +111,45 @@ class AuditLogIntegrationTest extends ApiTestBase {
 
         signInAs("FIELD_TEAM");
         call(getJson("/api/v1/audit-logs")).andExpect(status().isForbidden());
+    }
+
+    // ---- edge cases added for FR-03.2, FR-03.3, FR-03.4 and FR-03.5 ----
+
+    private long firstEntryId() {
+        Long id = jdbc.queryForObject("SELECT min(id) FROM admin.audit_log WHERE entity_id = ?", Long.class, entityId);
+        assertThat(id).isNotNull();
+        return id;
+    }
+
+    @Test
+    void getOneEntryAndUnknownIdIsNotFound() throws Exception {
+        long id = firstEntryId();
+        signInAs("ADMIN");
+        JsonNode entry = body(call(getJson("/api/v1/audit-logs/{id}", id)).andExpect(status().isOk()));
+        assertThat(entry.get("id").asLong()).isEqualTo(id);
+        assertThat(entry.get("recordId").asText()).isEqualTo(code);
+        call(getJson("/api/v1/audit-logs/{id}", 999_999_999L)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void pageSizeIsCappedAtOneHundred() throws Exception {
+        signInAs("ADMIN");
+        JsonNode page = body(call(getJson("/api/v1/audit-logs?pageSize=500")).andExpect(status().isOk()));
+        assertThat(page.get("pageSize").asInt()).isEqualTo(100);
+    }
+
+    @Test
+    void summaryAndExportNeedPermission() throws Exception {
+        signInAs("FIELD_TEAM");
+        call(getJson("/api/v1/audit-logs/summary")).andExpect(status().isForbidden());
+        call(get("/api/v1/audit-logs/export")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void deleteIsNeverAllowed() throws Exception {
+        long id = firstEntryId();
+        signInAs("ADMIN");
+        call(delete("/api/v1/audit-logs/{id}", id).with(csrf())).andExpect(status().isMethodNotAllowed());
     }
 
     private long total(String query) throws Exception {
