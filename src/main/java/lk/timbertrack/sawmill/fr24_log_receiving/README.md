@@ -13,8 +13,10 @@ Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.m
 
 ## Implementation status
 
-This increment implements open receipts only. Confirmation intentionally returns 501 until the inventory
-and log-status write contracts are available. Do not treat an open receipt as stock.
+This increment implements physical receiving as a separate step from inventory posting.
+`CONFIRMED` means all logs on a delivered trip were physically verified at the yard, and the receipt is locked.
+It is a hand-off for FR-17 and FR-29/FR-31, not evidence of posted inventory. FR-24 does not write their tables.
+`COMPLETED` remains a compatible locked status; this increment does not set it.
 
 | Method | Endpoint (prefix /api/v1/sawmill/log-receiving) | Permission | Implementation |
 | --- | --- | --- | --- |
@@ -25,7 +27,7 @@ and log-status write contracts are available. Do not treat an open receipt as st
 | GET | /{id}/lines | PRODUCTION.READ | Verified, non-voided lines |
 | POST | /{id}/lines | PRODUCTION.UPDATE | Verify traceability, manifest membership and calculate volume before saving |
 | POST | /{id}/lines/{lineId}/void | PRODUCTION.UPDATE | Remove a verified line without deleting it; line version required, reason optional |
-| POST | /{id}/confirm | PRODUCTION.UPDATE | 501 pending the final receiving/stock transaction |
+| POST | /{id}/confirm | PRODUCTION.UPDATE | Confirm the physical receipt; no inventory or log-stage write |
 
 ## Business rules and data
 
@@ -35,9 +37,14 @@ and log-status write contracts are available. Do not treat an open receipt as st
 - The client does not set receipt numbers, counts, status, receiver or receipt volume.
 - One receipt per trip. A log can have only one active receipt line; voided lines remain in the database.
 - The service calculates expected, verified and total-volume values on the server.
-- `PENDING` means the receipt has no active lines. `IN_PROGRESS` means lines have been added. Final `COMPLETED`
-  will mean all required stock and traceability updates committed. Existing `DRAFT` remains editable and
-  existing `CONFIRMED` remains locked for compatibility.
+- `PENDING` means no active lines. `IN_PROGRESS` means lines have been added. `DRAFT` remains editable.
+  `CONFIRMED` is a locked physical receipt with receiver, time and authoritative totals. The UI displays
+  it as completed receiving, not as available inventory. Existing `COMPLETED` remains locked.
+- Confirmation rechecks the delivered trip, yard, full manifest, traceability and registered measurements under the
+  receipt lock. Discrepancy trips, incomplete receipts and physical rejections are not confirmed by this increment.
+- FR-17 and inventory should consume only verified lines of confirmed receipts, then perform their own
+  version-checked log transition and idempotent stock posting. FR-25 still requires the actual RECEIVED log status
+  and matching available stock. The receipt alone does not make a log selectable.
 - Only delivered/discrepancy trips and ACTIVE/IN_TRANSIT logs on their manifests are accepted during this increment.
 - The current screen verifies registered log measurements rather than entering new measurements. An inconsistent
   registered volume, missing formula measurement or a configured scale above the database's three decimals is rejected.
@@ -47,7 +54,7 @@ and log-status write contracts are available. Do not treat an open receipt as st
 ## Flyway
 
 The schema alignment migration already supplies `logs_expected`, `logs_rejected` and the new receipt statuses.
-The new migration `V2026_12_17_1024__fr24_receipt_integrity.sql` adds the auditable void flag/reason, a missing
+The new migration `V2026_12_17_1400__fr24_receipt_integrity.sql` adds the auditable void flag/reason, a missing
 log foreign key and unique indexes. It only changes FR-24-owned tables. Do not edit existing migrations.
 If existing receipts contain conflicting trips or invalid log references, review the data with the admin;
 do not delete it to force the migration to pass. Check that the migration version is unused and newer than
@@ -103,15 +110,32 @@ Remove an incorrectly selected log, POST /api/v1/sawmill/log-receiving/{id}/line
 
 The reason is optional and blank values are stored as NULL. Use the actual line version rather than assuming it is zero.
 The original row remains auditable, and the log can
-be added again. Confirmation remains disabled at this stage.
+be added again. The receipt can be confirmed after every manifest log has been verified.
+
+## Confirm physical receipt
+
+POST /api/v1/sawmill/log-receiving/{id}/confirm with the latest **receipt** version:
+
+```json
+{"version": 3}
+```
+
+The response status is `CONFIRMED`, with `receivedAt`, `receivedBy` and verified totals. Reconfirmation or
+further editing with a new request is rejected. An exact HTTP retry uses the existing Idempotency-Key mechanism.
+
+## Downstream hand-off
+
+- Existing HTTP reads: GET /api/v1/sawmill/log-receiving?status=CONFIRMED and GET /{id}/lines under the same prefix.
+  Lines are filtered to non-voided records. Use numeric log IDs, yardLocationId, receipt ID and line volume.
+- Other backend modules can call `LogReceiptService.confirmedReceipt(receiptId)` to obtain a checked, immutable
+  receipt and active lines. This method does not change inventory. Consumers must revalidate the source log and
+  implement their own once-only posting protection before changing inventory. Confirming alone leaves FR-17's
+  lifecycle unchanged until its owner consumes the receipt.
+- No new migration is needed; existing Flyway constraints already allow CONFIRMED.
 
 ## Remaining work
 
-- [ ] Coordinate FR-17's version-checked RECEIVED transition.
-- [ ] Coordinate FR-29/FR-31's receipt posting, including creation/lookup of the stock item and its balance update in the same transaction.
-- [ ] Coordinate FR-20/FR-22's received-log/reconciliation ownership and physical rejection handling.
-- [ ] Complete and test the confirmation transaction, including rollback and retry protection.
-- [ ] Complete the frontend lookup and real API integration, with status and version mapping.
-- [ ] Run the full Maven verification and review any remaining test cases before opening the final PR.
-
-Tests and this increment are intended for review on the feature branch, not a finished FR-24 release.
+- [ ] Agree on the separate FR-17 and FR-29/FR-31 hand-off contract with their owners and the admin.
+- [ ] Coordinate FR-20/FR-22 discrepancy and physical rejection handling.
+- [ ] Test downstream log lifecycle and inventory posting with their owners, including rollback and retry protection.
+- [ ] Run full Maven verification and frontend browser tests before submitting.

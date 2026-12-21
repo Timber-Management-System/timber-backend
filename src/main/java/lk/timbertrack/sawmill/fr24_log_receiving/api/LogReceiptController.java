@@ -78,7 +78,7 @@ public class LogReceiptController {
 
     @PostMapping("/{id}/confirm")
     @RequirePermission(area = Area.PRODUCTION, action = Action.UPDATE)
-    @Operation(summary = "Confirm receipt (pending FR-17 and FR-31 integration)")
+    @Operation(summary = "Confirm physical receipt (stock posting is separate)")
     public LogReceiptResponse confirm(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
         return service.confirm(id, body);
     }

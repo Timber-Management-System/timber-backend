@@ -22,7 +22,7 @@ import lk.timbertrack.businessrules.BusinessRuleViolation;
 import lk.timbertrack.businessrules.br13_volume_method.VolumeCalculator.Formula;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.error.ApiException;
-import lk.timbertrack.core.error.NotImplementedYetException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.core.security.CurrentUser;
 import lk.timbertrack.core.web.ActionRequest;
@@ -220,14 +220,79 @@ class LogReceiptServiceTest {
     }
 
     @Test
-    void confirmationCannotPretendToHaveUpdatedInventory() {
+    void cannotConfirmUntilAllExpectedLogsAreVerified() {
         LogReceipt receipt = openReceipt();
-        ActionRequest body = mock(ActionRequest.class);
-        when(body.version()).thenReturn(0L);
+        arrivedManifest();
+        activeYard();
+        when(lines.findByReceiptIdAndVoidedFalseOrderByIdAsc(1L)).thenReturn(List.of());
 
-        assertThrows(NotImplementedYetException.class, () -> service.confirm(1L, body));
+        ApiException ex = assertThrows(ApiException.class, () -> service.confirm(1L, new ActionRequest(0L, null)));
+        assertEquals(PlatformErrorCode.VALIDATION_FAILED, ex.getCode());
         assertEquals("PENDING", receipt.getStatus());
         verify(receipts, never()).saveAndFlush(any(LogReceipt.class));
+    }
+
+    @Test
+    void cannotConfirmUnresolvedDiscrepancy() {
+        openReceipt();
+        activeYard();
+        when(trips.get(20L)).thenReturn(trip("DISCREPANCY"));
+
+        assertThrows(ApiException.class, () -> service.confirm(1L, new ActionRequest(0L, null)));
+        verify(receipts, never()).saveAndFlush(any(LogReceipt.class));
+    }
+
+    @Test
+    void cannotConfirmIfMeasurementsChangedAfterVerification() {
+        LogReceipt receipt = openReceipt();
+        arrivedManifest();
+        activeYard();
+        tracedLog();
+        LogReceiptLine line = verifiedLine();
+        line.setVolumeM3(new BigDecimal("0.100"));
+        when(lines.findByReceiptIdAndVoidedFalseOrderByIdAsc(1L)).thenReturn(List.of(line));
+
+        ApiException ex = assertThrows(ApiException.class, () -> service.confirm(1L, new ActionRequest(0L, null)));
+        assertEquals(PlatformErrorCode.DATA_CONFLICT, ex.getCode());
+        assertEquals("PENDING", receipt.getStatus());
+        verify(receipts, never()).saveAndFlush(any(LogReceipt.class));
+    }
+
+    @Test
+    void confirmsPhysicalReceiptAndExposesLockedVerifiedLines() {
+        LogReceipt receipt = openReceipt();
+        arrivedManifest();
+        activeYard();
+        tracedLog();
+        when(lines.findByReceiptIdAndVoidedFalseOrderByIdAsc(1L)).thenReturn(List.of(verifiedLine()));
+        when(receipts.findById(1L)).thenReturn(Optional.of(receipt));
+        when(receipts.saveAndFlush(receipt)).thenReturn(receipt);
+
+        try (MockedStatic<CurrentUser> currentUser = mockStatic(CurrentUser.class)) {
+            currentUser.when(CurrentUser::requireId).thenReturn(90L);
+            var result = service.confirm(1L, new ActionRequest(0L, null));
+            assertEquals("CONFIRMED", result.status());
+            assertEquals(1, result.totalLogs());
+            assertEquals(1, result.logsExpected());
+            assertEquals(new BigDecimal("0.408"), result.totalM3());
+            assertEquals(90L, result.receivedBy());
+            assertTrue(result.receivedAt() != null);
+            var handoff = service.confirmedReceipt(1L);
+            assertEquals("CONFIRMED", handoff.receipt().status());
+            assertEquals(10L, handoff.lines().get(0).logId());
+            assertThrows(ApiException.class, () -> service.confirm(1L, new ActionRequest(0L, null)));
+            assertThrows(ApiException.class, () -> service.addLogReceiptLine(1L, request(10L)));
+        }
+    }
+
+    private LogReceiptLine verifiedLine() {
+        LogReceiptLine line = new LogReceiptLine();
+        line.setReceiptId(1L);
+        line.setLogId(10L);
+        line.setLengthM(new BigDecimal("2.00"));
+        line.setVolumeM3(new BigDecimal("0.408"));
+        line.setGrade("A");
+        return line;
     }
 
     private LogReceipt openReceipt() {
