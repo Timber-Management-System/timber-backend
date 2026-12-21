@@ -18,7 +18,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 
 | Method | Path | Permission | State | What it does |
 | --- | --- | --- | --- | --- |
-| GET | /api/v1/reports/inventory-ageing | REPORTS.READ | 501 TODO | Stock by age bucket (0-30, 31-60, 61-90, 90+ days) and status. |
+| GET | /api/v1/reports/inventory-ageing | REPORTS.READ | Works | Stock by age bucket (0-30, 31-60, 61-90, 90+ days) and status. |
 
 ## Tables owned by this FR
 
@@ -35,8 +35,8 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/InventoryAgeingService.java` → `report` (now 501): Stock by age bucket (0-30, 31-60, 61-90, 90+ days) and status. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/reporting/fr52_inventory_ageing/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/InventoryAgeingService.java` → `report`: reads `inventory.stock_items` LEFT JOIN `inventory.locations`. Filters: `locationId`, `status`, `bucket`. Hides items with `on_hand_m3 <= 0`. DTO: `InventoryAgeingResponse` (`items`, `page`, `pageSize`, `totalItems`, `summary`).
+- [x] Tests: `src/test/java/lk/timbertrack/reporting/fr52_inventory_ageing/InventoryAgeingApiTest.java`.
 
 Find every place quickly: search the package for `TODO(FR-52)` and `NotImplementedYetException`.
 

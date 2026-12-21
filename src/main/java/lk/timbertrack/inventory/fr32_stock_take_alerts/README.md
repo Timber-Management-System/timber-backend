@@ -26,7 +26,11 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | POST | /api/v1/inventory/stock-take/records/{id}/approve | INVENTORY.APPROVE | Works + TODO checks | SUBMITTED → APPROVED. Approve: create a stock adjustment for each variance (BR-09). BR-07 maker-checker. |
 | GET | /api/v1/inventory/stock-take/records/{id}/counts | INVENTORY.READ | Works | List inventory.stock_take_counts |
 | POST | /api/v1/inventory/stock-take/records/{id}/counts | INVENTORY.UPDATE | Works + TODO checks | Add a inventory.stock_take_counts row |
-| GET | /api/v1/inventory/stock-take/alerts | INVENTORY.READ | 501 TODO | Items below min_threshold_m3 and counts with a variance. |
+| GET | /api/v1/inventory/stock-take/alerts | INVENTORY.READ | Works | Items below min_threshold_m3 and counts with a variance. |
+| GET | /api/v1/inventory/stock-take/sessions | INVENTORY.READ | Works | Sessions for the page's picker (location name, line count), newest first |
+| GET | /api/v1/inventory/stock-take/lines?sessionId= | INVENTORY.READ | Works | Counted lines of a session with item, species, grade, location and who counted (default: newest session) |
+| POST | /api/v1/inventory/stock-take/lines/{id}/approve | INVENTORY.APPROVE | Works | Reconcile one line: `{adjustmentType, reasonCode, auditNote}` books the variance as a stock adjustment (BR-09); the counter and the session starter cannot approve (BR-07) |
+| POST | /api/v1/inventory/stock-take/lines/{id}/reject | INVENTORY.APPROVE | Works | Send one line back for a recount: `{reason}` → PENDING_APPROVAL |
 
 ## Tables owned by this FR
 

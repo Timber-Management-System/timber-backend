@@ -10,6 +10,8 @@ public record ProcessingInputResponse(
         Long logId,
         BigDecimal volumeM3,
         Instant issuedAt,
+        boolean voided,
+        boolean allocated,
         Long version,
         Instant createdAt,
         Long createdBy,

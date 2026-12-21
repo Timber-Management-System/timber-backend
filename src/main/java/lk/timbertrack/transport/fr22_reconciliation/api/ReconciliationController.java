@@ -29,12 +29,14 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * FR-22 Trip reconciliation: REST endpoints for transport.reconciliations.
+ * FR-22 Trip reconciliation: REST endpoints for the reconciliation records (transport.reconciliations), including BR-07
+ * approval of a flagged difference. The arrival and reconciliation page works per trip on
+ * /transport/reconciliation/trips ({@link TransportTripController}), which writes these records.
  * Controllers only translate HTTP to service calls. No business logic and no repositories here.
  * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
  */
 @RestController
-@RequestMapping(ApiPaths.V1 + "/transport/reconciliation/trips")
+@RequestMapping(ApiPaths.V1 + "/transport/reconciliation/records")
 @Tag(name = "FR-22 Trip reconciliation")
 public class ReconciliationController {
 

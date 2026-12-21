@@ -6,15 +6,14 @@ import java.util.Map;
 import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
 import lk.timbertrack.core.security.RequirePermission;
-import lk.timbertrack.core.web.ActionRequest;
 import lk.timbertrack.core.web.ApiPaths;
-import lk.timbertrack.core.web.OnCreate;
-import lk.timbertrack.core.web.OnUpdate;
 import lk.timbertrack.core.web.PageQuery;
 import lk.timbertrack.core.web.PageResponse;
-import lk.timbertrack.felling.fr17_log_tags.api.dto.TimberLogRequest;
-import lk.timbertrack.felling.fr17_log_tags.api.dto.TimberLogResponse;
-import lk.timbertrack.felling.fr17_log_tags.service.TimberLogService;
+import lk.timbertrack.felling.fr17_log_tags.api.dto.LogPieceInput;
+import lk.timbertrack.felling.fr17_log_tags.api.dto.LogReasonRequest;
+import lk.timbertrack.felling.fr17_log_tags.api.dto.LogTagView;
+import lk.timbertrack.felling.fr17_log_tags.api.dto.PrintedRequest;
+import lk.timbertrack.felling.fr17_log_tags.service.LogTagService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
@@ -29,54 +28,53 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * FR-17 Log tags: REST endpoints for felling.logs.
- * Controllers only translate HTTP to service calls. No business logic and no repositories here.
- * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
+ * FR-17 Log tags: the endpoints the log tags page uses (see LogTagService). Logs are created by tagging a felled tree
+ * (POST /felling/felled-trees/{id}/logs). There is no DELETE endpoint on purpose (BR-09): a wrong log is voided.
  */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/felling/logs")
 @Tag(name = "FR-17 Log tags")
 public class TimberLogController {
 
-    private final TimberLogService service;
+    private final LogTagService service;
 
-    public TimberLogController(TimberLogService service) {
+    public TimberLogController(LogTagService service) {
         this.service = service;
     }
 
     @GetMapping
     @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "List logs", description = "1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
-    public PageResponse<TimberLogResponse> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
+    @Operation(summary = "List log tags", description = "Newest first. Filters: q, status (ACTIVE / VOIDED), felledRecordId.")
+    public PageResponse<LogTagView> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
         return service.list(page, params);
     }
 
     @GetMapping("/{id}")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "Get one log")
-    public TimberLogResponse get(@PathVariable Long id) {
+    @Operation(summary = "Get one log tag with its history")
+    public LogTagView get(@PathVariable Long id) {
         return service.get(id);
-    }
-
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.CREATE)
-    @Operation(summary = "Create a log", description = "Send an Idempotency-Key header (UUID) so a retried request does not create a second row.")
-    public TimberLogResponse create(@Validated(OnCreate.class) @RequestBody TimberLogRequest request) {
-        return service.create(request);
     }
 
     @PutMapping("/{id}")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Update a log", description = "Only non-null fields change. version must match (409 VERSION_CONFLICT if someone saved first).")
-    public TimberLogResponse update(@PathVariable Long id, @Validated(OnUpdate.class) @RequestBody TimberLogRequest request) {
-        return service.update(id, request);
+    @Operation(summary = "Correct the size of a log", description = "Needs a reason (10+ characters). 409 MOVED once the log left the site.")
+    public LogTagView correct(@PathVariable Long id, @Validated @RequestBody LogPieceInput request) {
+        return service.correct(id, request);
     }
 
     @PostMapping("/{id}/void")
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.APPROVE)
-    @Operation(summary = "Void a wrongly tagged log (BR-09: never delete)")
-    public TimberLogResponse voidRecord(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.voidRecord(id, body);
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
+    @Operation(summary = "Void a log tagged by mistake", description = "Needs a reason (10+ characters). The log ID is never reused.")
+    public LogTagView voidLog(@PathVariable Long id, @Validated @RequestBody LogReasonRequest request) {
+        return service.voidLog(id, request.reason());
+    }
+
+    @PostMapping("/printed")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
+    @Operation(summary = "Record that these QR tags were printed")
+    public void printed(@Validated @RequestBody PrintedRequest request) {
+        service.printed(request.ids());
     }
 }

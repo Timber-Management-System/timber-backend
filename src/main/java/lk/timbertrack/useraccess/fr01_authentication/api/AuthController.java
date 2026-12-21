@@ -5,22 +5,29 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.util.List;
 import lk.timbertrack.core.web.ApiPaths;
 import lk.timbertrack.useraccess.fr01_authentication.api.dto.ChangePasswordRequest;
 import lk.timbertrack.useraccess.fr01_authentication.api.dto.CsrfResponse;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.DeviceSessionResponse;
 import lk.timbertrack.useraccess.fr01_authentication.api.dto.ForgotPasswordRequest;
 import lk.timbertrack.useraccess.fr01_authentication.api.dto.LoginRequest;
 import lk.timbertrack.useraccess.fr01_authentication.api.dto.LoginResponse;
 import lk.timbertrack.useraccess.fr01_authentication.api.dto.MeResponse;
 import lk.timbertrack.useraccess.fr01_authentication.api.dto.MfaEnrolResponse;
 import lk.timbertrack.useraccess.fr01_authentication.api.dto.MfaVerifyRequest;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.MyProfileRequest;
+import lk.timbertrack.useraccess.fr01_authentication.api.dto.MyProfileResponse;
 import lk.timbertrack.useraccess.fr01_authentication.api.dto.ResetPasswordRequest;
 import lk.timbertrack.useraccess.fr01_authentication.service.AuthService;
 import lk.timbertrack.useraccess.fr01_authentication.service.PasswordResetService;
+import lk.timbertrack.useraccess.fr01_authentication.service.ProfileService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -38,10 +45,12 @@ public class AuthController {
 
     private final AuthService auth;
     private final PasswordResetService reset;
+    private final ProfileService profile;
 
-    public AuthController(AuthService auth, PasswordResetService reset) {
+    public AuthController(AuthService auth, PasswordResetService reset, ProfileService profile) {
         this.auth = auth;
         this.reset = reset;
+        this.profile = profile;
     }
 
     @GetMapping("/csrf")
@@ -81,6 +90,32 @@ public class AuthController {
     @Operation(summary = "The signed-in user, roles and permissions")
     public MeResponse me() {
         return auth.me();
+    }
+
+    @GetMapping("/me/profile")
+    @Operation(summary = "My profile (S-13.7)")
+    public MyProfileResponse myProfile() {
+        return profile.profile();
+    }
+
+    @PutMapping("/me/profile")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Change my mobile number, language and notification channels")
+    public void saveMyProfile(@Valid @RequestBody MyProfileRequest body) {
+        profile.saveProfile(body);
+    }
+
+    @GetMapping("/sessions")
+    @Operation(summary = "The devices I am signed in on")
+    public List<DeviceSessionResponse> sessions(HttpServletRequest request) {
+        return profile.sessions(request);
+    }
+
+    @PostMapping("/sessions/{id}/sign-out")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Sign out one of my other devices")
+    public void signOutSession(@PathVariable String id, HttpServletRequest request) {
+        profile.signOut(id, request);
     }
 
     @PostMapping("/password/change")

@@ -17,6 +17,8 @@ public final class ProcessingInputMapper {
                 e.getLogId(),
                 e.getVolumeM3(),
                 e.getIssuedAt(),
+                e.isVoided(),
+                e.isAllocated(),
                 e.getVersion(),
                 e.getCreatedAt(),
                 e.getCreatedBy(),

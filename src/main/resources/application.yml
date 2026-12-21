@@ -89,8 +89,16 @@ timbertrack:
     root: ${TT_FILES_ROOT:./storage}
     max-upload-mb: ${TT_FILES_MAX_UPLOAD_MB:20}
   dev:
+    # Dev profile only (core/dev/DevDataSeeder): the shared dev accounts, see docs/17-dev-accounts.md.
     admin-email: ${TT_DEV_ADMIN_EMAIL:admin@timbertrack.local}
     admin-password: ${TT_DEV_ADMIN_PASSWORD:}
+    role-accounts: ${TT_DEV_ROLE_ACCOUNTS:true}
+    reset-on-start: ${TT_DEV_RESET_ON_START:true}
+  bootstrap:
+    # Any profile: creates this admin once when no active admin exists (a fresh test or production server).
+    # The password must be changed at first sign-in. Remove both values again once the admin exists.
+    admin-email: ${TT_BOOTSTRAP_ADMIN_EMAIL:}
+    admin-password: ${TT_BOOTSTRAP_ADMIN_PASSWORD:}
   jobs:
     enabled: ${TT_JOBS_ENABLED:true}
   backup:
