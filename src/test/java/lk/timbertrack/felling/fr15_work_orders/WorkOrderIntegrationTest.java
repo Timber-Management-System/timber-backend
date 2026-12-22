@@ -357,4 +357,63 @@ class WorkOrderIntegrationTest extends ApiTestBase {
         assertThat(assigned.get(0).get("treeId").asText()).isEqualTo(String.valueOf(treeId));
         assertThat(assigned.get(0).get("status").asText()).isEqualTo("ASSIGNED");
     }
+
+    @Test
+    void equipmentUpdatesKeepRemovedRowsAndReactivateThem() throws Exception {
+        LocalDate today = CompanyClock.today();
+
+        JsonNode created = body(call(postJson(BASE,
+                order(today.plusDays(1), lotId, 4, List.of("Chainsaw", "Winch"))))
+                .andExpect(status().isCreated()));
+
+        long id = created.get("id").asLong();
+
+        Long winchId = jdbc.queryForObject(
+                "SELECT id FROM felling.work_order_equipment WHERE work_order_id = ? AND equipment = 'Winch'",
+                Long.class, id);
+
+        Map<String, Object> change = order(
+                today.plusDays(1), lotId, 4, List.of("Chainsaw", "Skidder"));
+
+        change.put("version", created.get("version").asLong());
+
+        JsonNode updated = body(call(putJson(BASE + "/{id}", change, id))
+                .andExpect(status().isOk()));
+
+        assertThat(updated.get("equipment").toString())
+                .isEqualTo("[\"Chainsaw\",\"Skidder\"]");
+
+        assertThat(jdbc.queryForObject(
+                "SELECT active FROM felling.work_order_equipment WHERE id = ?",
+                Boolean.class, winchId)).isFalse();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM felling.work_order_equipment WHERE work_order_id = ?",
+                Long.class, id)).isEqualTo(3L);
+
+        change.put("equipment", List.of("Chainsaw", "Winch"));
+        change.put("version", updated.get("version").asLong());
+
+        JsonNode restored = body(call(putJson(BASE + "/{id}", change, id))
+                .andExpect(status().isOk()));
+
+        assertThat(restored.get("equipment").toString())
+                .isEqualTo("[\"Chainsaw\",\"Winch\"]");
+
+        assertThat(jdbc.queryForObject(
+                "SELECT active FROM felling.work_order_equipment WHERE id = ?",
+                Boolean.class, winchId)).isTrue();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT id FROM felling.work_order_equipment WHERE work_order_id = ? AND equipment = 'Winch'",
+                Long.class, id)).isEqualTo(winchId);
+
+        assertThat(jdbc.queryForObject(
+                "SELECT active FROM felling.work_order_equipment WHERE work_order_id = ? AND equipment = 'Skidder'",
+                Boolean.class, id)).isFalse();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM felling.work_order_equipment WHERE work_order_id = ?",
+                Long.class, id)).isEqualTo(3L);
+    }
 }
