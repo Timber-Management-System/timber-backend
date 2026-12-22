@@ -44,7 +44,7 @@ class LogReceiptApiTest {
     @Autowired ObjectMapper mapper;
 
     @Test
-    void receiptLifecycleBeforeConfirmation() throws Exception {
+    void receiptLifecycleThroughPhysicalConfirmation() throws Exception {
         Fixture fixture = arrivedDelivery();
         AppUserDetails officer = userWithRole("ADMIN");
         String body = "{\"tripId\":" + fixture.tripId() + ",\"yardLocationId\":" + fixture.yardId() + "}";
@@ -98,8 +98,9 @@ class LogReceiptApiTest {
 
         mvc.perform(post(BASE + "/" + receiptId + "/confirm")
                         .with(user(officer)).with(csrf()).header("Idempotency-Key", UUID.randomUUID().toString())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":" + version + "}"))
-                .andExpect(status().isNotImplemented());
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":" + (version + 1) + "}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
 
         mvc.perform(post(BASE + "/" + receiptId + "/lines/" + lineId + "/void")
                         .with(user(officer)).with(csrf()).header("Idempotency-Key", UUID.randomUUID().toString())
@@ -111,10 +112,16 @@ class LogReceiptApiTest {
         mvc.perform(get(BASE + "/" + receiptId + "/lines").with(user(officer)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
 
-        mvc.perform(get(BASE + "/" + receiptId).with(user(officer)))
+        MvcResult pending = mvc.perform(get(BASE + "/" + receiptId).with(user(officer)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PENDING"))
-                .andExpect(jsonPath("$.totalLogs").value(0));
+                .andExpect(jsonPath("$.totalLogs").value(0)).andReturn();
+        mvc.perform(post(BASE + "/" + receiptId + "/confirm")
+                        .with(user(officer)).with(csrf()).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":" + json(pending).get("version").asLong() + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 
         assertEquals(Boolean.TRUE, jdbc.queryForObject(
                 "SELECT voided FROM sawmill.log_receipt_lines WHERE id = ?", Boolean.class, lineId));
@@ -124,10 +131,51 @@ class LogReceiptApiTest {
                 "SELECT status FROM felling.logs WHERE id = ?", String.class, fixture.logId()));
 
         // A removed log can be scanned again without deleting the historical receipt line.
+        MvcResult rescanned = mvc.perform(post(BASE + "/" + receiptId + "/lines")
+                        .with(user(officer)).with(csrf()).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(add))
+                .andExpect(status().isCreated()).andReturn();
+        long currentVersion = json(mvc.perform(get(BASE + "/" + receiptId).with(user(officer)))
+                .andExpect(status().isOk()).andReturn()).get("version").asLong();
+        String confirmKey = UUID.randomUUID().toString();
+        MvcResult confirmed = mvc.perform(post(BASE + "/" + receiptId + "/confirm")
+                        .with(user(officer)).with(csrf()).header("Idempotency-Key", confirmKey)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":" + currentVersion + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.totalLogs").value(1))
+                .andExpect(jsonPath("$.totalM3").value(0.251))
+                .andExpect(jsonPath("$.receivedAt").isNotEmpty()).andReturn();
+
+        long confirmedVersion = json(confirmed).get("version").asLong();
+        mvc.perform(get(BASE + "/" + receiptId).with(user(officer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mvc.perform(get(BASE + "/" + receiptId + "/lines").with(user(officer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+
+        // New confirmation, header changes and line mutations are blocked.
+        mvc.perform(post(BASE + "/" + receiptId + "/confirm")
+                        .with(user(officer)).with(csrf()).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":" + confirmedVersion + "}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_STATUS"));
+        mvc.perform(put(BASE + "/" + receiptId).with(user(officer)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":" + confirmedVersion + "}"))
+                .andExpect(status().isConflict());
         mvc.perform(post(BASE + "/" + receiptId + "/lines")
                         .with(user(officer)).with(csrf()).header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content(add))
-                .andExpect(status().isCreated());
+                .andExpect(status().isConflict());
+        JsonNode activeLine = json(rescanned);
+        mvc.perform(post(BASE + "/" + receiptId + "/lines/" + activeLine.get("id").asLong() + "/void")
+                        .with(user(officer)).with(csrf()).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":" + activeLine.get("version").asLong() + "}"))
+                .andExpect(status().isConflict());
+
+        assertEquals("IN_TRANSIT", jdbc.queryForObject(
+                "SELECT status FROM felling.logs WHERE id = ?", String.class, fixture.logId()));
+        assertEquals(0L, jdbc.queryForObject(
+                "SELECT count(*) FROM inventory.stock_items WHERE log_id = ?", Long.class, fixture.logId()));
     }
 
     @Test

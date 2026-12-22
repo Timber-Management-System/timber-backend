@@ -20,6 +20,8 @@ import java.util.Optional;
 import lk.timbertrack.admin.fr57_master_data.service.VolumeSettingService;
 import lk.timbertrack.businessrules.BusinessRuleCode;
 import lk.timbertrack.businessrules.BusinessRuleViolation;
+import lk.timbertrack.businessrules.br03_log_traceability.LogTraceabilityRule;
+import lk.timbertrack.businessrules.br04_transport_permit.TransportPermitRule;
 import lk.timbertrack.businessrules.br07_maker_checker.MakerCheckerRule;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.error.ApiException;
@@ -46,8 +48,9 @@ import org.springframework.transaction.annotation.Transactional;
  * FR-08 transport permits. Timber only moves under a valid transport permit (BR-04) issued against an ACTIVE felling
  * permit (BR-06), and the permit lists the QR-tagged logs it covers (BR-03). A permit is recorded as a DRAFT, sent for
  * approval (PENDING, approved by someone else: BR-07) or, for a user with the APPROVE permission, recorded as already
- * issued by the authority (ACTIVE). Dispatching a trip moves it to IN_TRANSIT. Nothing is deleted: a change after
- * approval is an adjustment with a reason (BR-09), and a permit past its last day becomes EXPIRED.
+ * issued by the authority (ACTIVE). Dispatching a trip moves it to IN_TRANSIT. Nothing is deleted: log list edits on
+ * unapproved permits deactivate old link rows, changes after approval are adjustments with a reason (BR-09), and a
+ * permit past its last day becomes EXPIRED.
  */
 @Service
 public class TransportPermitService {
@@ -62,8 +65,9 @@ public class TransportPermitService {
 
     private static final String COLUMNS = """
             SELECT t.id, t.permit_no, t.scope, t.consignment_ref, t.delivery_note_ref, t.felling_permit_id, fp.permit_no AS parent_no,
-                   fp.volume_method, t.vehicle_and_route, t.driver_name, t.volume_m3, t.scheduled_trips, t.completed_trips, t.document_name,
-                   t.issued_on, t.valid_to, t.status, t.decision_reason, t.created_by, t.updated_at, t.version
+                   fp.volume_method, t.vehicle_and_route, t.driver_name, COALESCE(t.volume_m3, t.max_m3) AS volume_m3, t.max_logs,
+                   t.scheduled_trips, t.completed_trips, t.document_name, t.issued_on, t.valid_from, t.valid_to, t.status,
+                   t.decision_reason, t.created_by, t.updated_at, t.version
               FROM licence.transport_permits t
               JOIN licence.felling_permits fp ON fp.id = t.felling_permit_id
             """;
@@ -85,14 +89,19 @@ public class TransportPermitService {
 
     // ---- reading ------------------------------------------------------------------------------------------------
 
-    /** Filters: q (permit, felling permit, delivery note, vehicle), status, parent (felling permit number). */
     @Transactional(readOnly = true)
     public PageResponse<TransportPermitView> list(PageQuery page, String status, String parent) {
+        return list(page, status, parent, null);
+    }
+
+    /** Filters: q (permit, felling permit, delivery note, consignment, vehicle, driver), status, parent, scope. */
+    @Transactional(readOnly = true)
+    public PageResponse<TransportPermitView> list(PageQuery page, String status, String parent, String scope) {
         MapSqlParameterSource p = new MapSqlParameterSource();
         List<String> where = new ArrayList<>(List.of("TRUE"));
         if (page.q() != null && !page.q().isBlank()) {
             where.add("(t.permit_no ILIKE :q OR fp.permit_no ILIKE :q OR t.delivery_note_ref ILIKE :q OR t.consignment_ref ILIKE :q "
-                    + "OR t.vehicle_and_route ILIKE :q)");
+                    + "OR t.vehicle_and_route ILIKE :q OR t.driver_name ILIKE :q)");
             p.addValue("q", "%" + page.q().trim() + "%");
         }
         if (status != null && !status.isBlank()) {
@@ -102,6 +111,10 @@ public class TransportPermitService {
         if (parent != null && !parent.isBlank()) {
             where.add("upper(fp.permit_no) = upper(:parent)");
             p.addValue("parent", parent.trim());
+        }
+        if (scope != null && !scope.isBlank()) {
+            where.add("t.scope = :scope");
+            p.addValue("scope", scope.trim().toUpperCase(Locale.ROOT));
         }
         String filter = " WHERE " + String.join(" AND ", where);
         Long total = jdbc.queryForObject("SELECT count(*) FROM licence.transport_permits t JOIN licence.felling_permits fp ON fp.id = t.felling_permit_id"
@@ -139,11 +152,12 @@ public class TransportPermitService {
                 SELECT l.log_no, p.permit_no, sp.common_name, l.length_m, l.small_end_cm, l.volume_m3
                   FROM felling.logs l
                   JOIN felling.felled_trees ft ON ft.id = l.felled_tree_id
-                  JOIN licence.felling_permits p ON p.id = ft.permit_id
+                  LEFT JOIN felling.work_orders wo ON wo.id = ft.work_order_id
+                  JOIN licence.felling_permits p ON p.id = COALESCE(ft.permit_id, wo.permit_id)
                   LEFT JOIN admin.species sp ON sp.id = l.species_id
                  WHERE l.status = 'ACTIVE' AND p.status = 'ACTIVE'
                    AND NOT EXISTS (SELECT 1 FROM licence.transport_permit_logs tl JOIN licence.transport_permits t ON t.id = tl.transport_permit_id
-                                    WHERE tl.log_id = l.id AND t.status IN (:open))
+                                    WHERE tl.log_id = l.id AND tl.active = true AND t.status IN (:open))
                  ORDER BY p.permit_no, l.log_no
                 """, new MapSqlParameterSource("open", OPEN), (rs, i) -> new TransportFormOptions.Log(rs.getString("log_no"),
                 rs.getString("permit_no"), rs.getString("common_name"), rs.getBigDecimal("length_m"), rs.getBigDecimal("small_end_cm"),
@@ -160,9 +174,9 @@ public class TransportPermitService {
         Long me = CurrentUser.idOrNull();
         Long id = jdbc.queryForObject("""
                 INSERT INTO licence.transport_permits (permit_no, felling_permit_id, scope, consignment_ref, delivery_note_ref, vehicle_and_route,
-                    driver_name, volume_m3, max_logs, scheduled_trips, valid_from, valid_to, issued_on, document_name, status, approved_at,
+                    driver_name, volume_m3, max_m3, max_logs, scheduled_trips, valid_from, valid_to, issued_on, document_name, status, approved_at,
                     decision_reason, created_by, updated_by)
-                VALUES (:no, :parent, :scope, :ref, :note, :vehicle, :driver, :volume, :logs, :trips, :from, :to, :issued, :document, :status,
+                VALUES (:no, :parent, :scope, :ref, :note, :vehicle, :driver, :volume, :volume, :logs, :trips, :from, :to, :issued, :document, :status,
                     CASE WHEN CAST(:status AS text) = 'ACTIVE' THEN now() END, :decision, :me, :me)
                 RETURNING id
                 """, params(in, r, status).addValue("me", me), Long.class);
@@ -173,29 +187,32 @@ public class TransportPermitService {
 
     @Transactional
     public TransportPermitView update(Long id, TransportPermitInput in) {
-        Row before = load(id);
+        Row before = loadForUpdate(id);
         if (!"DRAFT".equals(before.status()) && !"PENDING".equals(before.status())) {
             throw new ApiException(TransportPermitErrorCode.NOT_EDITABLE, "A " + before.status() + " permit can't be edited. Log an adjustment instead.");
         }
         if (in.draft() && !"DRAFT".equals(before.status())) {
             throw new ApiException(TransportPermitErrorCode.NOT_EDITABLE, "A permit waiting for approval can't go back to draft");
         }
-        if (in.version() != null && in.version() != before.version()) {
-            throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This permit was changed by someone else. Reload it and try again.");
-        }
+        checkVersion(in.version(), before.version());
         Resolved r = resolve(in, id);
         String status = statusFor(in);
+        Long me = CurrentUser.idOrNull();
         jdbc.update("""
                 UPDATE licence.transport_permits
                    SET permit_no = :no, felling_permit_id = :parent, scope = :scope, consignment_ref = :ref, delivery_note_ref = :note,
-                       vehicle_and_route = :vehicle, driver_name = :driver, volume_m3 = :volume, max_logs = :logs, scheduled_trips = :trips,
-                       valid_from = :from, valid_to = :to, issued_on = :issued, document_name = :document, status = :status,
+                       vehicle_and_route = :vehicle, driver_name = :driver, volume_m3 = :volume, max_m3 = :volume, max_logs = :logs,
+                       scheduled_trips = :trips, valid_from = :from, valid_to = :to, issued_on = :issued, document_name = :document, status = :status,
                        approved_at = CASE WHEN CAST(:status AS text) = 'ACTIVE' THEN now() END, decision_reason = :decision,
                        updated_at = now(), updated_by = :me, version = version + 1
                  WHERE id = :id
-                """, params(in, r, status).addValue("me", CurrentUser.idOrNull()).addValue("id", id));
-        // The logs of a permit that is not approved yet have not moved.
-        jdbc.update("DELETE FROM licence.transport_permit_logs WHERE transport_permit_id = :id", new MapSqlParameterSource("id", id));
+                """, params(in, r, status).addValue("me", me).addValue("id", id));
+        // BR-09: never DELETE (timber_app has SELECT, INSERT and UPDATE only). Deactivate previous log links, then reactivate/insert current ones.
+        jdbc.update("""
+                UPDATE licence.transport_permit_logs
+                   SET active = false, updated_at = now(), updated_by = :me, version = version + 1
+                 WHERE transport_permit_id = :id AND active = true
+                """, new MapSqlParameterSource("id", id).addValue("me", me));
         writeLogs(id, r);
         String action = in.draft() ? "updated the draft." : "ACTIVE".equals(status) ? "updated and issued the permit." : "updated and sent the permit for approval.";
         record(id, "UPDATE", action, null, fields(in, r, status));
@@ -206,7 +223,13 @@ public class TransportPermitService {
 
     @Transactional
     public TransportPermitView approve(Long id, String reason) {
-        Row t = load(id);
+        return approve(id, reason, null);
+    }
+
+    @Transactional
+    public TransportPermitView approve(Long id, String reason, Long expectedVersion) {
+        Row t = loadForUpdate(id);
+        checkVersion(expectedVersion, t.version());
         if (!"PENDING".equals(t.status())) {
             throw new ApiException(TransportPermitErrorCode.ALREADY_DECIDED, "Permit " + t.permitNo() + " is " + t.status() + ", not waiting for approval");
         }
@@ -217,17 +240,23 @@ public class TransportPermitService {
         jdbc.update("""
                 UPDATE licence.transport_permits
                    SET status = 'ACTIVE', approved_by = :me, approved_at = now(), decision_reason = :reason, issued_on = COALESCE(issued_on, :today),
-                       updated_at = now(), updated_by = :me, version = version + 1
+                       valid_from = COALESCE(valid_from, :today), updated_at = now(), updated_by = :me, version = version + 1
                  WHERE id = :id
                 """, new MapSqlParameterSource("me", me).addValue("reason", blankToNull(reason)).addValue("today", CompanyClock.today())
                 .addValue("id", id));
-        record(id, "APPROVE", "approved and activated the permit.", blankToNull(reason), Map.of("status", "ACTIVE"));
+        record(id, "APPROVE", "approved and activated the permit.", blankToNull(reason), Map.of("permitNo", t.permitNo(), "status", "ACTIVE"));
         return get(id);
     }
 
     @Transactional
     public TransportPermitView reject(Long id, String reason) {
-        Row t = load(id);
+        return reject(id, reason, null);
+    }
+
+    @Transactional
+    public TransportPermitView reject(Long id, String reason, Long expectedVersion) {
+        Row t = loadForUpdate(id);
+        checkVersion(expectedVersion, t.version());
         if (!"PENDING".equals(t.status())) {
             throw new ApiException(TransportPermitErrorCode.ALREADY_DECIDED, "Permit " + t.permitNo() + " is " + t.status() + ", not waiting for approval");
         }
@@ -236,21 +265,28 @@ public class TransportPermitService {
                 UPDATE licence.transport_permits SET status = 'REJECTED', decision_reason = :reason, updated_at = now(), updated_by = :me,
                        version = version + 1 WHERE id = :id
                 """, new MapSqlParameterSource("reason", reason.trim()).addValue("me", CurrentUser.idOrNull()).addValue("id", id));
-        record(id, "REJECT", "rejected the permit.", reason.trim(), Map.of("status", "REJECTED"));
+        record(id, "REJECT", "rejected the permit.", reason.trim(), Map.of("permitNo", t.permitNo(), "status", "REJECTED"));
         return get(id);
+    }
+
+    @Transactional
+    public TransportPermitView dispatch(Long id) {
+        return dispatch(id, null);
     }
 
     /** One trip leaves. Per trip: once, while ACTIVE. Per consignment: until every scheduled trip has gone. BR-06: not after the last day. */
     @Transactional
-    public TransportPermitView dispatch(Long id) {
-        Row t = load(id);
+    public TransportPermitView dispatch(Long id, Long expectedVersion) {
+        Row t = loadForUpdate(id);
+        checkVersion(expectedVersion, t.version());
         boolean perTrip = "PER_TRIP".equals(t.scope());
         boolean allowed = perTrip ? "ACTIVE".equals(t.status())
                 : ("ACTIVE".equals(t.status()) || "IN_TRANSIT".equals(t.status())) && t.completedTrips() < t.scheduledTrips();
         if (!allowed) {
             throw new ApiException(TransportPermitErrorCode.NOT_DISPATCHABLE, "Permit " + t.permitNo() + " has no trip left to dispatch");
         }
-        if (t.validTo() == null || t.validTo().isBefore(CompanyClock.today())) {
+        LocalDate today = CompanyClock.today();
+        if (t.validTo() == null || t.validTo().isBefore(today) || (t.validFrom() != null && today.isBefore(t.validFrom()))) {
             throw new BusinessRuleViolation(BusinessRuleCode.PERMIT_NOT_VALID, "transport permit " + t.permitNo() + " expired on " + t.validTo());
         }
         int trip = t.completedTrips() + 1;
@@ -262,22 +298,26 @@ public class TransportPermitService {
                 ? "dispatched " + nonBlank(t.vehicleAndRoute(), "the vehicle") + " into transit (Delivery Note " + nonBlank(t.deliveryNoteRef(), "-") + ")."
                 : "dispatched trip " + trip + " of " + t.scheduledTrips() + " under " + nonBlank(t.consignmentRef(), t.permitNo())
                         + " (Delivery Note " + nonBlank(t.deliveryNoteRef(), "-") + ").";
-        record(id, "DISPATCH", action, null, Map.of("completedTrips", trip));
+        record(id, "DISPATCH", action, null, Map.of("permitNo", t.permitNo(), "status", "IN_TRANSIT", "completedTrips", trip));
         return get(id);
     }
 
     /** BR-09: a logged correction with a reason, optionally of the volume. */
     @Transactional
     public TransportPermitView adjust(Long id, TransportAdjustmentRequest in) {
-        Row t = load(id);
+        Row t = loadForUpdate(id);
+        checkVersion(in.version(), t.version());
         requireReason(in.reason());
         BigDecimal volume = in.volumeM3() != null && in.volumeM3().signum() > 0 ? m3(in.volumeM3()) : t.volumeM3();
         String change = volume != null && t.volumeM3() != null && volume.compareTo(t.volumeM3()) != 0
                 ? " (Volume adjusted from " + t.volumeM3().toPlainString() + " m³ to " + volume.toPlainString() + " m³)" : "";
         jdbc.update("""
-                UPDATE licence.transport_permits SET volume_m3 = :volume, updated_at = now(), updated_by = :me, version = version + 1 WHERE id = :id
+                UPDATE licence.transport_permits
+                   SET volume_m3 = :volume, max_m3 = :volume, updated_at = now(), updated_by = :me, version = version + 1
+                 WHERE id = :id
                 """, new MapSqlParameterSource("volume", volume).addValue("me", CurrentUser.idOrNull()).addValue("id", id));
         Map<String, Object> value = new LinkedHashMap<>();
+        value.put("permitNo", t.permitNo());
         value.put("fromVolumeM3", t.volumeM3());
         value.put("toVolumeM3", volume);
         record(id, "ADJUST", "logged BR-09 adjustment" + change + ": " + in.reason().trim(), in.reason().trim(), value);
@@ -287,14 +327,16 @@ public class TransportPermitService {
     /** Nightly (with the felling permit job): PENDING, ACTIVE and IN_TRANSIT permits past their last day become EXPIRED. */
     @Transactional
     public int expireLapsed() {
-        List<Long> ids = jdbc.queryForList("""
+        List<Map<String, Object>> expiredRows = jdbc.queryForList("""
                 UPDATE licence.transport_permits SET status = 'EXPIRED', updated_at = now(), version = version + 1
-                 WHERE status IN (:open) AND valid_to < :today RETURNING id
-                """, new MapSqlParameterSource("open", OPEN).addValue("today", CompanyClock.today()), Long.class);
-        for (Long id : ids) {
-            record(id, "EXPIRE", "expired: the last valid day has passed (BR-06).", null, Map.of("status", "EXPIRED"));
+                 WHERE status IN (:open) AND valid_to < :today RETURNING id, permit_no
+                """, new MapSqlParameterSource("open", OPEN).addValue("today", CompanyClock.today()));
+        for (Map<String, Object> row : expiredRows) {
+            Long id = ((Number) row.get("id")).longValue();
+            String permitNo = String.valueOf(row.get("permit_no"));
+            record(id, "EXPIRE", "expired: the last valid day has passed (BR-06).", null, Map.of("permitNo", permitNo, "status", "EXPIRED"));
         }
-        return ids.size();
+        return expiredRows.size();
     }
 
     // ---- for other modules --------------------------------------------------------------------------------------
@@ -313,15 +355,32 @@ public class TransportPermitService {
         if (!"ACTIVE".equals(t.status()) && !"IN_TRANSIT".equals(t.status())) {
             throw new BusinessRuleViolation(BusinessRuleCode.TRANSPORT_PERMIT_INVALID, "transport permit " + t.permitNo() + " is " + t.status());
         }
-        if (t.validTo() == null || t.validTo().isBefore(day)) {
+        if (t.validTo() == null || t.validTo().isBefore(day) || (t.validFrom() != null && day.isBefore(t.validFrom()))) {
             throw new BusinessRuleViolation(BusinessRuleCode.TRANSPORT_PERMIT_INVALID, "transport permit " + t.permitNo() + " expired on " + t.validTo());
         }
+        return ref(t);
+    }
+
+    /** BR-04: full trip departure check (status, dates, volume limit and log count limit) via {@link TransportPermitRule}. */
+    @Transactional(readOnly = true)
+    public TransportRef checkForTrip(Long id, LocalDate onDate, BigDecimal loadedM3, int logCount) {
+        Row t = load(id);
+        LocalDate day = onDate == null ? CompanyClock.today() : onDate;
+        String effectiveStatus = "IN_TRANSIT".equals(t.status()) && "PER_CONSIGNMENT".equals(t.scope())
+                && t.completedTrips() < t.scheduledTrips() ? "ACTIVE" : t.status();
+        TransportPermitRule.check(effectiveStatus, t.validFrom(), t.validTo(), day, t.volumeM3(), loadedM3, t.maxLogs(), logCount);
         return ref(t);
     }
 
     // ---- checks -------------------------------------------------------------------------------------------------
 
     private record Resolved(String permitNo, PermitRef parent, List<Long> logIds, String scope, int trips, LocalDate expiry) {
+    }
+
+    private static void checkVersion(Long expected, long actual) {
+        if (expected != null && expected != actual) {
+            throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This permit was changed by someone else. Reload it and try again.");
+        }
     }
 
     private String statusFor(TransportPermitInput in) {
@@ -356,18 +415,27 @@ public class TransportPermitService {
         List<Long> logIds = new ArrayList<>();
         for (String logNo : new LinkedHashSet<>(in.logsOrEmpty())) {
             List<Map<String, Object>> found = jdbc.queryForList("""
-                    SELECT l.id, l.status, ft.permit_id,
+                    SELECT l.id, l.status, l.felled_tree_id, COALESCE(ft.permit_id, wo.permit_id) AS permit_id,
                            EXISTS (SELECT 1 FROM licence.transport_permit_logs tl JOIN licence.transport_permits t ON t.id = tl.transport_permit_id
-                                    WHERE tl.log_id = l.id AND t.status IN (:open)
+                                    WHERE tl.log_id = l.id AND tl.active = true AND t.status IN (:open)
                                       AND (CAST(:self AS bigint) IS NULL OR t.id <> CAST(:self AS bigint))) AS taken
-                      FROM felling.logs l JOIN felling.felled_trees ft ON ft.id = l.felled_tree_id
+                      FROM felling.logs l
+                      LEFT JOIN felling.felled_trees ft ON ft.id = l.felled_tree_id
+                      LEFT JOIN felling.work_orders wo ON wo.id = ft.work_order_id
                      WHERE upper(l.log_no) = upper(:no)
                     """, new MapSqlParameterSource("no", logNo.trim()).addValue("open", OPEN).addValue("self", selfId));
             if (found.isEmpty()) {
                 throw new ApiException(TransportPermitErrorCode.LOG_NOT_AVAILABLE, "Log " + logNo.trim() + " is not tagged");
             }
             Map<String, Object> log = found.get(0);
-            if (!parent.id().equals(((Number) log.get("permit_id")).longValue())) {
+            Long felledTreeId = log.get("felled_tree_id") == null ? null : ((Number) log.get("felled_tree_id")).longValue();
+            Long logPermitId = log.get("permit_id") == null ? null : ((Number) log.get("permit_id")).longValue();
+            try {
+                LogTraceabilityRule.check(felledTreeId, logPermitId);
+            } catch (BusinessRuleViolation ex) {
+                throw new ApiException(TransportPermitErrorCode.LOG_NOT_AVAILABLE, "Log " + logNo.trim() + " has an incomplete felling chain (BR-03)");
+            }
+            if (!parent.id().equals(logPermitId)) {
                 throw new ApiException(TransportPermitErrorCode.LOG_NOT_AVAILABLE, "Log " + logNo.trim() + " was not felled under " + parent.permitNo());
             }
             if (!"ACTIVE".equals(log.get("status")) || Boolean.TRUE.equals(log.get("taken"))) {
@@ -381,6 +449,9 @@ public class TransportPermitService {
             requireText(in.tripOrConsignmentRef(), "tripOrConsignmentRef", "Enter the trip or consignment reference");
             requireText(in.deliveryNoteRef(), "deliveryNoteRef", "Enter the delivery note reference");
             requireText(in.vehicleAndRoute(), "vehicleAndRoute", "Enter the vehicle and route");
+            if ("PER_CONSIGNMENT".equals(scope) && (in.scheduledTripsCount() == null || in.scheduledTripsCount() < 2)) {
+                throw invalid("scheduledTripsCount", "Per-consignment permits need at least 2 scheduled trips");
+            }
             if (in.volumeM3() == null || in.volumeM3().signum() <= 0) {
                 throw invalid("volumeM3", "Enter the volume in m³");
             }
@@ -437,8 +508,11 @@ public class TransportPermitService {
         Long me = CurrentUser.idOrNull();
         for (Long log : r.logIds()) {
             jdbc.update("""
-                    INSERT INTO licence.transport_permit_logs (transport_permit_id, log_id, volume_m3, created_by, updated_by)
-                    SELECT :id, l.id, l.volume_m3, :me, :me FROM felling.logs l WHERE l.id = :log
+                    INSERT INTO licence.transport_permit_logs (transport_permit_id, log_id, volume_m3, active, created_by, updated_by)
+                    SELECT :id, l.id, l.volume_m3, true, :me, :me FROM felling.logs l WHERE l.id = :log
+                    ON CONFLICT (transport_permit_id, log_id) DO UPDATE
+                       SET active = true, volume_m3 = EXCLUDED.volume_m3, updated_at = now(), updated_by = :me,
+                           version = licence.transport_permit_logs.version + 1
                     """, new MapSqlParameterSource("id", id).addValue("log", log).addValue("me", me));
         }
     }
@@ -462,6 +536,7 @@ public class TransportPermitService {
 
     private static Map<String, Object> fields(TransportPermitInput in, Resolved r, String status) {
         Map<String, Object> m = new LinkedHashMap<>();
+        m.put("permitNo", r.permitNo());
         m.put("permitId", r.permitNo());
         m.put("parentFellingPermit", r.parent().permitNo());
         m.put("scope", r.scope());
@@ -475,9 +550,9 @@ public class TransportPermitService {
     // ---- views --------------------------------------------------------------------------------------------------
 
     private record Row(Long id, String permitNo, String scope, String consignmentRef, String deliveryNoteRef, Long parentId, String parentNo,
-            String volumeMethod, String vehicleAndRoute, String driverName, BigDecimal volumeM3, int scheduledTrips, int completedTrips,
-            String documentName, LocalDate issuedOn, LocalDate validTo, String status, String decisionReason, Long createdById, Instant updatedAt,
-            long version) {
+            String volumeMethod, String vehicleAndRoute, String driverName, BigDecimal volumeM3, Integer maxLogs, int scheduledTrips,
+            int completedTrips, String documentName, LocalDate issuedOn, LocalDate validFrom, LocalDate validTo, String status,
+            String decisionReason, Long createdById, Instant updatedAt, long version) {
     }
 
     private Row load(Long id) {
@@ -485,12 +560,18 @@ public class TransportPermitService {
                 .orElseThrow(() -> new ApiException(PlatformErrorCode.NOT_FOUND, "Transport permit " + id + " was not found"));
     }
 
+    private Row loadForUpdate(Long id) {
+        return jdbc.query(COLUMNS + " WHERE t.id = :id FOR UPDATE OF t", new MapSqlParameterSource("id", id), (rs, i) -> row(rs)).stream().findFirst()
+                .orElseThrow(() -> new ApiException(PlatformErrorCode.NOT_FOUND, "Transport permit " + id + " was not found"));
+    }
+
     private static Row row(ResultSet rs) throws SQLException {
         return new Row(rs.getLong("id"), rs.getString("permit_no"), rs.getString("scope"), rs.getString("consignment_ref"),
                 rs.getString("delivery_note_ref"), rs.getLong("felling_permit_id"), rs.getString("parent_no"), rs.getString("volume_method"),
                 rs.getString("vehicle_and_route"), rs.getString("driver_name"),
-                rs.getBigDecimal("volume_m3") == null ? null : m3(rs.getBigDecimal("volume_m3")), rs.getInt("scheduled_trips"),
-                rs.getInt("completed_trips"), rs.getString("document_name"), rs.getObject("issued_on", LocalDate.class),
+                rs.getBigDecimal("volume_m3") == null ? null : m3(rs.getBigDecimal("volume_m3")), rs.getObject("max_logs", Integer.class),
+                rs.getInt("scheduled_trips"), rs.getInt("completed_trips"), rs.getString("document_name"),
+                rs.getObject("issued_on", LocalDate.class), rs.getObject("valid_from", LocalDate.class),
                 rs.getObject("valid_to", LocalDate.class), rs.getString("status"), rs.getString("decision_reason"),
                 rs.getObject("created_by", Long.class), rs.getTimestamp("updated_at").toInstant(), rs.getLong("version"));
     }
@@ -499,7 +580,7 @@ public class TransportPermitService {
         List<TransportFormOptions.Log> logs = jdbc.query("""
                 SELECT l.log_no, sp.common_name, l.length_m, l.small_end_cm, COALESCE(tl.volume_m3, l.volume_m3) AS volume_m3
                   FROM licence.transport_permit_logs tl JOIN felling.logs l ON l.id = tl.log_id LEFT JOIN admin.species sp ON sp.id = l.species_id
-                 WHERE tl.transport_permit_id = :id ORDER BY l.log_no
+                 WHERE tl.transport_permit_id = :id AND tl.active = true ORDER BY l.log_no
                 """, new MapSqlParameterSource("id", t.id()), (rs, i) -> new TransportFormOptions.Log(rs.getString("log_no"), t.parentNo(),
                 rs.getString("common_name"), rs.getBigDecimal("length_m"), rs.getBigDecimal("small_end_cm"),
                 rs.getBigDecimal("volume_m3") == null ? null : m3(rs.getBigDecimal("volume_m3"))));
