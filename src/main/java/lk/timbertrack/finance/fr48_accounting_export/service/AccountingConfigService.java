@@ -2,7 +2,6 @@ package lk.timbertrack.finance.fr48_accounting_export.service;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
@@ -189,9 +188,11 @@ public class AccountingConfigService extends CrudService<AccountingConfig, Accou
         AccountingConfigResponse after = AccountingConfigMapper.toResponse(saved);
         audit.record("UPDATE", auditName(), saved.getId(), before, after);
 
-        Map<Long, String> names = postedDataQueryService.findUserFullNames(
-            saved.getUpdatedBy() == null ? List.of() : List.of(saved.getUpdatedBy()));
-        return AccountingConfigMapper.toConnectionResponse(saved, names.get(saved.getUpdatedBy()));
+        Long updatedById = saved.getUpdatedBy();
+        String updatedByName = updatedById == null
+            ? null
+            : postedDataQueryService.findUserFullNames(List.of(updatedById)).get(updatedById);
+        return AccountingConfigMapper.toConnectionResponse(saved, updatedByName);
     }
 
     /** Frontend POST /finance/accounting-export/connection/test: validates settings and verifies readiness. */

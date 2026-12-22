@@ -67,10 +67,11 @@ public class AccountingExportExtrasService {
     @Transactional(readOnly = true)
     public AccountingExportWorkspaceResponse getWorkspace() {
         AccountingConfig config = configService.loadPrimaryConfig();
-        Map<Long, String> configUserNames = postedDataQueryService.findUserFullNames(
-            config.getUpdatedBy() == null ? List.of() : List.of(config.getUpdatedBy()));
-        AccountingConnectionResponse configView = AccountingConfigMapper.toConnectionResponse(
-            config, configUserNames.get(config.getUpdatedBy()));
+        Long updatedById = config.getUpdatedBy();
+        String updatedByName = updatedById == null
+            ? null
+            : postedDataQueryService.findUserFullNames(List.of(updatedById)).get(updatedById);
+        AccountingConnectionResponse configView = AccountingConfigMapper.toConnectionResponse(config, updatedByName);
 
         List<AccountMappingView> mappings = configService.findAllMappings(config.getId()).stream()
             .map(AccountMappingMapper::toView)
