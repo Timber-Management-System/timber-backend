@@ -52,7 +52,8 @@ public record TraceabilitySearchResponse(
             BigDecimal heightM,
             BigDecimal latitude,
             BigDecimal longitude,
-            LocalDate surveyedOn) {
+            LocalDate surveyedOn,
+            String photoUrl) {
     }
 
     public record FelledTreeNode(
@@ -138,3 +139,4 @@ public record TraceabilitySearchResponse(
             String status) {
     }
 }
+
