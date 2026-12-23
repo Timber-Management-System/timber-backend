@@ -236,7 +236,8 @@ public class TraceabilityService {
                 rs.getBigDecimal("tree_height_m"),
                 rs.getBigDecimal("tree_latitude"),
                 rs.getBigDecimal("tree_longitude"),
-                toLocalDate(rs.getDate("tree_surveyed_on")));
+                toLocalDate(rs.getDate("tree_surveyed_on")),
+                null);
 
         FelledTreeNode felledTree = new FelledTreeNode(
                 felledTreeId,
