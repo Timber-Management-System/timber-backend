@@ -28,6 +28,7 @@ class WorkOrderIntegrationTest extends ApiTestBase {
     private long permitId;
     private long lotId;
     private long bareLotId;
+    private long alternativeLotId;
     private long speciesId;
 
     @BeforeEach
@@ -41,6 +42,7 @@ class WorkOrderIntegrationTest extends ApiTestBase {
         coordinator = jdbc.queryForObject("SELECT full_name FROM auth.users WHERE id = ?", String.class, supervisorId);
         lotId = lot("Lot 4");
         bareLotId = lot("Lot 6");
+        alternativeLotId = lot("Lot 8");
 
         // A team led by the supervisor (APPROVE on TREES_FELLING).
         teamCode = "TEAM-" + tag;
@@ -49,7 +51,7 @@ class WorkOrderIntegrationTest extends ApiTestBase {
                 .andExpect(jsonPath("$.leader").value(coordinator)).andExpect(jsonPath("$.members").value(6));
         call(postJson(TEAMS, team)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DUPLICATE_TEAM"));
 
-        // An ACTIVE felling permit on Lot 4 only (FR-04, FR-05; maker and checker are different people).
+        // An ACTIVE felling permit on Lots 4 and 8 (FR-04, FR-05; maker and checker are different people).
         LocalDate today = CompanyClock.today();
         signInAs("COMPLIANCE");
         String licenceNo = "LIC-WO" + tag;
@@ -64,7 +66,7 @@ class WorkOrderIntegrationTest extends ApiTestBase {
         permit.put("validFrom", today.toString());
         permit.put("validUntil", today.plusMonths(3).toString());
         permit.put("site", site);
-        permit.put("lots", List.of("Lot 4"));
+        permit.put("lots", List.of("Lot 4", "Lot 8"));
         permit.put("species", List.of("Teak " + tag));
         permit.put("quotaType", "VOLUME");
         permit.put("quotaM3", 50);
@@ -179,6 +181,7 @@ class WorkOrderIntegrationTest extends ApiTestBase {
         call(postJson(BASE + "/{id}/trees", Map.of("treeId", String.valueOf(t3)), id)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("TARGET_REACHED"));
         Map<String, Object> tooFew = order(today.plusDays(3), lotId, 1, List.of("Chainsaw"));
+        tooFew.put("version", body(call(getJson(BASE + "/{id}", id)).andExpect(status().isOk())).get("version").asLong());
         call(putJson(BASE + "/{id}", tooFew, id)).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.details.field").value("targetTrees"));
 
@@ -194,6 +197,7 @@ class WorkOrderIntegrationTest extends ApiTestBase {
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
         call(postJson(BASE + "/{id}/start", Map.of(), id)).andExpect(status().isConflict());
         Map<String, Object> move = order(today.plusDays(3), bareLotId, 2, List.of("Chainsaw"));
+        move.put("version", body(call(getJson(BASE + "/{id}", id)).andExpect(status().isOk())).get("version").asLong());
         call(putJson(BASE + "/{id}", move, id)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LOT_LOCKED"));
         JsonNode done = body(call(postJson(BASE + "/{id}/complete", Map.of(), id)).andExpect(status().isOk()));
         assertThat(done.get("status").asText()).isEqualTo("COMPLETED");
@@ -225,6 +229,7 @@ class WorkOrderIntegrationTest extends ApiTestBase {
         off.put("leader", coordinator);
         off.put("members", 6);
         off.put("active", false);
+        off.put("version", body(call(getJson(TEAMS + "/{id}", teamCode)).andExpect(status().isOk())).get("version").asLong());
         call(putJson(TEAMS + "/{id}", off, teamCode)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TEAM_IN_USE"));
 
         // Cancelling needs APPROVE: the field team may not.
@@ -247,6 +252,7 @@ class WorkOrderIntegrationTest extends ApiTestBase {
         call(postJson(BASE, order(today.plusDays(1), lotId, 4, List.of("Chainsaw")))).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("UNKNOWN_TEAM"));
         off.put("active", true);
+        off.put("version", body(call(getJson(TEAMS + "/{id}", teamCode)).andExpect(status().isOk())).get("version").asLong());
         call(putJson(TEAMS + "/{id}", off, teamCode)).andExpect(status().isOk());
 
         // BR-06: a planned order can't start once its permit is suspended, and no new order can be planned on it.
@@ -257,5 +263,157 @@ class WorkOrderIntegrationTest extends ApiTestBase {
                 .andExpect(jsonPath("$.code").value("PERMIT_NOT_VALID"));
         call(postJson(BASE, order(today.plusDays(1), lotId, 4, List.of("Chainsaw")))).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("PERMIT_NOT_VALID"));
+    }
+
+    @Test
+    void workOrderUpdateRequiresCurrentVersion() throws Exception {
+        LocalDate today = CompanyClock.today();
+        JsonNode created = body(call(postJson(BASE, order(today.plusDays(1), lotId, 4, List.of("Chainsaw"))))
+                .andExpect(status().isCreated()));
+        long id = created.get("id").asLong();
+        long version = created.get("version").asLong();
+
+        Map<String, Object> change = order(today.plusDays(2), lotId, 5, List.of("Winch"));
+        call(putJson(BASE + "/{id}", change, id)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT")).andExpect(jsonPath("$.details.field").value("version"));
+
+        change.put("version", version + 1);
+        call(putJson(BASE + "/{id}", change, id)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+        JsonNode unchanged = body(call(getJson(BASE + "/{id}", id)).andExpect(status().isOk()));
+        assertThat(unchanged.get("version").asLong()).isEqualTo(version);
+        assertThat(unchanged.get("targetTrees").asInt()).isEqualTo(4);
+        assertThat(unchanged.get("history").findValuesAsText("action")).containsExactly("CREATED");
+
+        change.put("version", version);
+        JsonNode updated = body(call(putJson(BASE + "/{id}", change, id)).andExpect(status().isOk()));
+        assertThat(updated.get("version").asLong()).isEqualTo(version + 1);
+        assertThat(updated.get("targetTrees").asInt()).isEqualTo(5);
+        assertThat(updated.get("history").findValuesAsText("action")).containsExactly("CREATED", "UPDATED");
+
+        call(putJson(BASE + "/{id}", change, id)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+    }
+
+    @Test
+    void teamUpdateRequiresCurrentVersion() throws Exception {
+        JsonNode original = body(call(getJson(TEAMS + "/{id}", teamCode)).andExpect(status().isOk()));
+        long version = original.get("version").asLong();
+        Map<String, Object> change = new LinkedHashMap<>();
+        change.put("code", teamCode);
+        change.put("name", "Updated felling team " + tag);
+        change.put("leader", coordinator);
+        change.put("members", 8);
+        change.put("active", true);
+
+        call(putJson(TEAMS + "/{id}", change, teamCode)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT")).andExpect(jsonPath("$.details.field").value("version"));
+        change.put("version", version + 1);
+        call(putJson(TEAMS + "/{id}", change, teamCode)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        JsonNode unchanged = body(call(getJson(TEAMS + "/{id}", teamCode)).andExpect(status().isOk()));
+        assertThat(unchanged.get("name").asText()).isEqualTo(original.get("name").asText());
+        assertThat(unchanged.get("members").asInt()).isEqualTo(6);
+        assertThat(unchanged.get("version").asLong()).isEqualTo(version);
+
+        change.put("version", version);
+        JsonNode updated = body(call(putJson(TEAMS + "/{id}", change, teamCode)).andExpect(status().isOk()));
+        assertThat(updated.get("members").asInt()).isEqualTo(8);
+        assertThat(updated.get("version").asLong()).isEqualTo(version + 1);
+        call(putJson(TEAMS + "/{id}", change, teamCode)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+    }
+
+    @Test
+    void plannedOrderCannotChangeLotAfterTreesAreAssigned() throws Exception {
+        LocalDate today = CompanyClock.today();
+        JsonNode created = body(call(postJson(BASE, order(today.plusDays(1), alternativeLotId, 4, List.of("Chainsaw"))))
+                .andExpect(status().isCreated()));
+        long id = created.get("id").asLong();
+
+        Map<String, Object> move = order(today.plusDays(1), lotId, 4, List.of("Chainsaw"));
+        move.put("version", created.get("version").asLong());
+        JsonNode moved = body(call(putJson(BASE + "/{id}", move, id)).andExpect(status().isOk()));
+        assertThat(moved.get("siteLotId").asText()).isEqualTo(String.valueOf(lotId));
+
+        long treeId = tree(lotId, "APPROVED");
+        call(postJson(BASE + "/{id}/trees", Map.of("treeId", String.valueOf(treeId)), id)).andExpect(status().isOk());
+        JsonNode before = body(call(getJson(BASE + "/{id}", id)).andExpect(status().isOk()));
+
+        move.put("siteLotId", alternativeLotId);
+        move.put("version", before.get("version").asLong());
+        call(putJson(BASE + "/{id}", move, id)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LOT_LOCKED")).andExpect(jsonPath("$.details.field").value("siteLotId"));
+
+        JsonNode after = body(call(getJson(BASE + "/{id}", id)).andExpect(status().isOk()));
+        assertThat(after.get("siteLotId").asText()).isEqualTo(String.valueOf(lotId));
+        assertThat(after.get("status").asText()).isEqualTo("PLANNED");
+        assertThat(after.get("assignedTrees").asInt()).isEqualTo(1);
+        assertThat(after.get("version").asLong()).isEqualTo(before.get("version").asLong());
+        assertThat(after.get("history").findValuesAsText("action")).containsExactly("CREATED", "UPDATED");
+        JsonNode assigned = body(call(getJson(BASE + "/{id}/trees", id)).andExpect(status().isOk()));
+        assertThat(assigned).hasSize(1);
+        assertThat(assigned.get(0).get("treeId").asText()).isEqualTo(String.valueOf(treeId));
+        assertThat(assigned.get(0).get("status").asText()).isEqualTo("ASSIGNED");
+    }
+
+    @Test
+    void equipmentUpdatesKeepRemovedRowsAndReactivateThem() throws Exception {
+        LocalDate today = CompanyClock.today();
+
+        JsonNode created = body(call(postJson(BASE,
+                order(today.plusDays(1), lotId, 4, List.of("Chainsaw", "Winch"))))
+                .andExpect(status().isCreated()));
+
+        long id = created.get("id").asLong();
+
+        Long winchId = jdbc.queryForObject(
+                "SELECT id FROM felling.work_order_equipment WHERE work_order_id = ? AND equipment = 'Winch'",
+                Long.class, id);
+
+        Map<String, Object> change = order(
+                today.plusDays(1), lotId, 4, List.of("Chainsaw", "Skidder"));
+
+        change.put("version", created.get("version").asLong());
+
+        JsonNode updated = body(call(putJson(BASE + "/{id}", change, id))
+                .andExpect(status().isOk()));
+
+        assertThat(updated.get("equipment").toString())
+                .isEqualTo("[\"Chainsaw\",\"Skidder\"]");
+
+        assertThat(jdbc.queryForObject(
+                "SELECT active FROM felling.work_order_equipment WHERE id = ?",
+                Boolean.class, winchId)).isFalse();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM felling.work_order_equipment WHERE work_order_id = ?",
+                Long.class, id)).isEqualTo(3L);
+
+        change.put("equipment", List.of("Chainsaw", "Winch"));
+        change.put("version", updated.get("version").asLong());
+
+        JsonNode restored = body(call(putJson(BASE + "/{id}", change, id))
+                .andExpect(status().isOk()));
+
+        assertThat(restored.get("equipment").toString())
+                .isEqualTo("[\"Chainsaw\",\"Winch\"]");
+
+        assertThat(jdbc.queryForObject(
+                "SELECT active FROM felling.work_order_equipment WHERE id = ?",
+                Boolean.class, winchId)).isTrue();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT id FROM felling.work_order_equipment WHERE work_order_id = ? AND equipment = 'Winch'",
+                Long.class, id)).isEqualTo(winchId);
+
+        assertThat(jdbc.queryForObject(
+                "SELECT active FROM felling.work_order_equipment WHERE work_order_id = ? AND equipment = 'Skidder'",
+                Boolean.class, id)).isFalse();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM felling.work_order_equipment WHERE work_order_id = ?",
+                Long.class, id)).isEqualTo(3L);
     }
 }

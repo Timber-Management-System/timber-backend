@@ -120,7 +120,10 @@ public class TeamService {
         TeamRef current = find(codeOrId).orElseThrow(() -> notFound(codeOrId));
         long version = jdbc.queryForObject("SELECT version FROM felling.teams WHERE id = :id FOR UPDATE",
                 new MapSqlParameterSource("id", current.id()), Long.class);
-        if (in.version() != null && in.version() != version) {
+        if (in.version() == null) {
+            throw new ApiException(WorkOrderErrorCode.INVALID_INPUT, "Give the current team version", Map.of("field", "version"));
+        }
+        if (in.version() != version) {
             throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This team was changed by someone else. Reload it and try again.");
         }
         Person leader = checkLeader(in.leader());

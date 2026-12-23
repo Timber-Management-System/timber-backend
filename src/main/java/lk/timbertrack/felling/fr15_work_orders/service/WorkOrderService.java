@@ -215,7 +215,7 @@ public class WorkOrderService {
         return out;
     }
 
-    /** Change a PLANNED or IN_PROGRESS order. Once started the lot stays; a planned order can't move into the past. */
+    /** Change a PLANNED or IN_PROGRESS order. The lot stays once started or trees are assigned; a planned order can't move into the past. */
     @Transactional
     public WorkOrderView update(Long id, WorkOrderInput in) {
         Map<String, Object> current = lock(id);
@@ -223,7 +223,10 @@ public class WorkOrderService {
         if (!OPEN.contains(status)) {
             throw new ApiException(WorkOrderErrorCode.CLOSED, "A " + status.toLowerCase(Locale.ROOT) + " work order can't be changed");
         }
-        if (in.version() != null && in.version() != ((Number) current.get("version")).longValue()) {
+        if (in.version() == null) {
+            throw invalid("version", "Give the current work order version");
+        }
+        if (in.version() != ((Number) current.get("version")).longValue()) {
             throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This work order was changed by someone else. Reload it and try again.");
         }
         Long lotId = current.get("lot_id") == null ? null : ((Number) current.get("lot_id")).longValue();
@@ -237,6 +240,10 @@ public class WorkOrderService {
             throw invalid("scheduledDate", "A planned work order can't be moved into the past");
         }
         long assigned = assignedTrees(id);
+        if (lotChanged && assigned > 0) {
+            throw new ApiException(WorkOrderErrorCode.LOT_LOCKED, "The lot can't be changed while trees are assigned",
+                    Map.of("field", "siteLotId"));
+        }
         if (in.targetTrees() < assigned) {
             throw invalid("targetTrees", "The order already has " + assigned + " trees");
         }
@@ -253,8 +260,7 @@ public class WorkOrderService {
                        instructions = :notes, coordinator = :coordinator, target_trees = :target, version = version + 1, updated_at = now(),
                        updated_by = :me
                  WHERE id = :id""", params(in, c).addValue("permit", permitId).addValue("me", me).addValue("id", id));
-        jdbc.update("DELETE FROM felling.work_order_equipment WHERE work_order_id = :id", new MapSqlParameterSource("id", id));
-        saveEquipment(id, c.equipment(), me);
+        syncEquipment(id, c.equipment(), me);
         event(id, "UPDATED", null, me);
         WorkOrderView after = get(id);
         audit.record("UPDATE", TABLE, id, before, after);
@@ -441,11 +447,46 @@ public class WorkOrderService {
                 new MapSqlParameterSource("id", id).addValue("me", CurrentUser.idOrNull()));
     }
 
+    private void syncEquipment(Long id, List<String> equipment, Long me) {
+        List<String> keep = equipment.stream()
+                .map(item -> item.toLowerCase(Locale.ROOT))
+                .toList();
+
+        MapSqlParameterSource params = new MapSqlParameterSource("id", id)
+                .addValue("me", me);
+
+        String sql = """
+                UPDATE felling.work_order_equipment
+                   SET active = false,
+                       version = version + 1,
+                       updated_at = now(),
+                       updated_by = :me
+                 WHERE work_order_id = :id AND active = true
+                """;
+
+        if (!keep.isEmpty()) {
+            sql += " AND lower(equipment) NOT IN (:keep)";
+            params.addValue("keep", keep);
+        }
+
+        jdbc.update(sql, params);
+        saveEquipment(id, equipment, me);
+    }
+
     private void saveEquipment(Long id, List<String> equipment, Long me) {
         for (String item : equipment) {
             jdbc.update("""
-                    INSERT INTO felling.work_order_equipment (work_order_id, equipment, quantity, created_by, updated_by)
-                    VALUES (:id, :item, 1, :me, :me)""", new MapSqlParameterSource("id", id).addValue("item", item).addValue("me", me));
+                    INSERT INTO felling.work_order_equipment AS we
+                        (work_order_id, equipment, quantity, created_by, updated_by)
+                    VALUES (:id, :item, 1, :me, :me)
+                    ON CONFLICT (work_order_id, lower(equipment)) DO UPDATE
+                       SET active = true,
+                           equipment = EXCLUDED.equipment,
+                           quantity = EXCLUDED.quantity,
+                           version = we.version + 1,
+                           updated_at = now(),
+                           updated_by = EXCLUDED.updated_by
+                     WHERE NOT we.active""", new MapSqlParameterSource("id", id).addValue("item", item).addValue("me", me));
         }
     }
 
@@ -464,7 +505,7 @@ public class WorkOrderService {
         List<Long> ids = rows.stream().map(v -> Long.valueOf(v.id())).toList();
         MapSqlParameterSource p = new MapSqlParameterSource("ids", ids);
         Map<Long, List<String>> equipment = new LinkedHashMap<>();
-        jdbc.query("SELECT work_order_id, equipment FROM felling.work_order_equipment WHERE work_order_id IN (:ids) ORDER BY id", p,
+        jdbc.query("SELECT work_order_id, equipment FROM felling.work_order_equipment WHERE work_order_id IN (:ids) AND active = true ORDER BY id", p,
                 rs -> {
                     equipment.computeIfAbsent(rs.getLong("work_order_id"), k -> new ArrayList<>()).add(rs.getString("equipment"));
                 });
