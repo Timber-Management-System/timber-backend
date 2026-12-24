@@ -118,7 +118,7 @@ class ProcessingOrderApiTest {
                 .andExpect(status().isBadRequest());
         long owner = createDraft(admin, "{}").get("id").asLong();
         addInput(admin, owner, available);
-        // Simulate a pre-existing allocation by an integrated workflow; the release API is not enabled yet.
+        // Simulate a pre-existing allocation by an integrated workflow; without releasing it.
         jdbc.update("UPDATE sawmill.processing_inputs SET allocated = true WHERE order_id = ?", owner);
         postJson(BASE + "/" + order + "/inputs", admin, inputBody(available))
                 .andExpect(status().isConflict());
@@ -154,7 +154,7 @@ class ProcessingOrderApiTest {
     }
 
     @Test
-    void releaseCannotPretendToReserveStockAndWrongStatusesAreRejected() throws Exception {
+    void releaseReservesStartIssuesAndCompleteNeedsPostedOutput() throws Exception {
         TestUser admin = userWithRole("ADMIN");
         JsonNode draft = createDraft(admin, """
                 {"plannedDate":"2026-12-20","locationId":%d,"operatorId":%d,"draftStep":2}
@@ -164,21 +164,45 @@ class ProcessingOrderApiTest {
         String path = BASE + "/" + id;
         postJson(path + "/release", admin, action(version)).andExpect(status().isBadRequest());
         postJson(path + "/start", admin, action(version)).andExpect(status().isConflict());
-        postJson(path + "/complete", admin, action(version)).andExpect(status().isConflict());
         LogFixture fixture = log("RECEIVED", "AVAILABLE");
         addInput(admin, id, fixture);
-        postJson(path + "/release", admin, action(version)).andExpect(status().isNotImplemented());
-        mvc.perform(get(path).with(user(admin.principal())))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DRAFT"));
-        assertEquals(new BigDecimal("0.000"), jdbc.queryForObject(
+        JsonNode released = json(postJson(path + "/release", admin, action(version)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NOT_STARTED")).andReturn());
+        assertStock(fixture, "0.251", "0.251");
+        JsonNode started = json(postJson(path + "/start", admin, action(released.get("version").asLong()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("IN_PROGRESS")).andReturn());
+        assertStock(fixture, "0.000", "0.000");
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM inventory.stock_movements WHERE type = 'ISSUE' AND reference_id = ?",
+                Integer.class, id));
+        postJson(path + "/complete", admin, action(started.get("version").asLong())).andExpect(status().isConflict());
+        jdbc.update("INSERT INTO sawmill.production_outputs (output_no, order_id, batch_no, status) VALUES (?, ?, ?, 'POSTED')",
+                "OUT-" + id, id, "B-" + id);
+        postJson(path + "/complete", admin, action(started.get("version").asLong()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
+        assertEquals("PROCESSED", jdbc.queryForObject("SELECT status FROM felling.logs WHERE id = ?", String.class, fixture.logId()));
+    }
+
+    @Test
+    void cancellingAReleasedOrderFreesTheStock() throws Exception {
+        TestUser admin = userWithRole("ADMIN");
+        JsonNode draft = createDraft(admin, """
+                {"plannedDate":"2026-12-20","locationId":%d,"operatorId":%d,"draftStep":2}
+                """.formatted(mill(), admin.id()));
+        long id = draft.get("id").asLong();
+        LogFixture fixture = log("RECEIVED", "AVAILABLE");
+        addInput(admin, id, fixture);
+        JsonNode released = json(postJson(BASE + "/" + id + "/release", admin, action(draft.get("version").asLong()))
+                .andExpect(status().isOk()).andReturn());
+        postJson(BASE + "/" + id + "/cancel", admin, "{\"version\":" + released.get("version").asLong() + ",\"reason\":\"Changed\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertStock(fixture, "0.251", "0.000");
+    }
+
+    private void assertStock(LogFixture fixture, String onHand, String reserved) {
+        assertEquals(new BigDecimal(onHand), jdbc.queryForObject(
+                "SELECT on_hand_m3 FROM inventory.stock_items WHERE id = ?", BigDecimal.class, fixture.stockId()));
+        assertEquals(new BigDecimal(reserved), jdbc.queryForObject(
                 "SELECT reserved_m3 FROM inventory.stock_items WHERE id = ?", BigDecimal.class, fixture.stockId()));
-        // Existing released/started records must also remain unchanged until their dependencies are ready.
-        jdbc.update("UPDATE sawmill.processing_orders SET status = 'NOT_STARTED' WHERE id = ?", id);
-        postJson(path + "/start", admin, action(version)).andExpect(status().isNotImplemented());
-        postJson(path + "/cancel", admin, "{\"version\":" + version + ",\"reason\":\"Changed\"}")
-                .andExpect(status().isNotImplemented());
-        jdbc.update("UPDATE sawmill.processing_orders SET status = 'IN_PROGRESS' WHERE id = ?", id);
-        postJson(path + "/complete", admin, action(version)).andExpect(status().isNotImplemented());
     }
 
     @Test

@@ -23,7 +23,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | POST | /api/v1/inventory/stock-overview | INVENTORY.CREATE | Works + TODO checks | Create (beforeCreate hook) |
 | GET | /api/v1/inventory/stock-overview/reservations | INVENTORY.READ | Works | List inventory.stock_reservations (paging, filters, sort, q) |
 | GET | /api/v1/inventory/stock-overview/reservations/{id} | INVENTORY.READ | Works | Get one row |
-| GET | /api/v1/inventory/stock-overview/summary | INVENTORY.READ | 501 TODO | Totals by species, grade and status for the overview cards. |
+| GET | /api/v1/inventory/stock-overview/summary | INVENTORY.READ | Works | Totals by species, grade and status for the overview cards. |
 
 ## Tables owned by this FR
 
@@ -44,7 +44,7 @@ Call the rule class from your service. Never copy its logic.
 ## Your TODO list
 
 - [ ] `service/StockItemService.java` → `beforeCreate`: Quantities (on_hand_m3, reserved_m3) change only through stock movements (FR-31), never through this resource.
-- [ ] `service/StockOverviewExtrasService.java` → `summary` (now 501): Totals by species, grade and status for the overview cards. Replace `JsonNode` with a DTO record.
+- [x] `service/StockOverviewExtrasService.java` → `summary`: Totals by species, grade and status for the overview cards. Replace `JsonNode` with a DTO record.
 - [ ] Tests: add `src/test/java/lk/timbertrack/inventory/fr29_stock_overview/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-29)` and `NotImplementedYetException`.

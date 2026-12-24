@@ -18,7 +18,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 
 | Method | Path | Permission | State | What it does |
 | --- | --- | --- | --- | --- |
-| GET | /api/v1/dashboard | signed in | 501 TODO | KPI cards for the signed-in user's role: permits expiring, quota used, trips in transit, stock m3, overdue invoices. |
+| GET | /api/v1/dashboard | signed in | Works | KPI cards for the signed-in user's role: permits expiring, quota used, trips in transit, stock m3, overdue invoices. |
 
 ## Tables owned by this FR
 
@@ -35,7 +35,7 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/DashboardService.java` → `dashboard` (now 501): KPI cards for the signed-in user's role: permits expiring, quota used, trips in transit, stock m3, overdue invoices. Replace `JsonNode` with a DTO record.
+- [x] `service/DashboardService.java` → `dashboard`: KPI cards for the signed-in user's role: permits expiring, quota used, trips in transit, stock m3, overdue invoices. Replace `JsonNode` with a DTO record.
 - [ ] Tests: add `src/test/java/lk/timbertrack/reporting/wr02_dashboard/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(WR-02)` and `NotImplementedYetException`.

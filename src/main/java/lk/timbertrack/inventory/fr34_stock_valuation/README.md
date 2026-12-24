@@ -20,7 +20,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | --- | --- | --- | --- | --- |
 | GET | /api/v1/inventory/stock-valuation | INVENTORY.READ | Works | List inventory.stock_valuation_snapshots (paging, filters, sort, q) |
 | GET | /api/v1/inventory/stock-valuation/{id} | INVENTORY.READ | Works | Get one row |
-| POST | /api/v1/inventory/stock-valuation/snapshots | INVENTORY.UPDATE | 501 TODO | Store today's valuation (one row per stock item, unit_cost x on_hand_m3). |
+| POST | /api/v1/inventory/stock-valuation/snapshots | INVENTORY.UPDATE | Works | Store today's valuation (one row per stock item, unit_cost x on_hand_m3). |
 
 ## Tables owned by this FR
 
@@ -39,7 +39,7 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/StockValuationExtrasService.java` → `takeSnapshot` (now 501): Store today's valuation (one row per stock item, unit_cost x on_hand_m3). Replace `JsonNode` with a DTO record.
+- [x] `service/StockValuationExtrasService.java` → `takeSnapshot`: Store today's valuation (one row per stock item, unit_cost x on_hand_m3). Replace `JsonNode` with a DTO record.
 - [ ] Tests: add `src/test/java/lk/timbertrack/inventory/fr34_stock_valuation/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-34)` and `NotImplementedYetException`.
