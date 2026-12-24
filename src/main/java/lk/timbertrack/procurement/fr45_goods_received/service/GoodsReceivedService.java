@@ -172,10 +172,16 @@ public class GoodsReceivedService extends CrudService<GoodsReceived, GoodsReceiv
     }
 
     private void addStock(GoodsReceivedResponse grn, GoodsReceivedLine line, long itemId, BigDecimal quantity, Long user) {
+        // The line's cost becomes the weighted average of what was there and what was just bought (FR-34).
         jdbc.update("""
-                UPDATE inventory.stock_items SET on_hand_m3 = on_hand_m3 + ?, status = 'AVAILABLE', version = version + 1,
-                       updated_at = now(), updated_by = ? WHERE id = ?
-                """, quantity, user, itemId);
+                UPDATE inventory.stock_items s
+                   SET unit_cost = COALESCE(round((s.on_hand_m3 * COALESCE(s.unit_cost, p.unit_price) + ? * p.unit_price)
+                                   / NULLIF(s.on_hand_m3 + ?, 0), 2), s.unit_cost),
+                       on_hand_m3 = s.on_hand_m3 + ?, status = 'AVAILABLE', version = s.version + 1,
+                       updated_at = now(), updated_by = ?
+                  FROM (SELECT (SELECT unit_price FROM procurement.purchase_order_lines WHERE id = ?) AS unit_price) p
+                 WHERE s.id = ?
+                """, quantity, quantity, quantity, user, line.getPoLineId(), itemId);
         Long movement = jdbc.queryForObject("""
                 INSERT INTO inventory.stock_movements (movement_no, item_id, type, to_location_id, quantity_m3, direction,
                        reason, reference_type, reference_id, status, posted_at, posted_by, created_by, updated_by)
