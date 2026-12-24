@@ -16,6 +16,7 @@ public record GoodsReceivedRequest(
         Long supplierId,
         LocalDate receivedOn,
         Long receivedBy,
+        @Size(max = 128) String deliveryRef,
         @Size(max = 4000) String notes,
         @NotNull(groups = OnUpdate.class) Long version) {
 }
