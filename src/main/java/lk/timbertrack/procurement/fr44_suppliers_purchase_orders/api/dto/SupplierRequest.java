@@ -1,7 +1,6 @@
 package lk.timbertrack.procurement.fr44_suppliers_purchase_orders.api.dto;
 
 import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -14,7 +13,7 @@ import lk.timbertrack.core.web.OnUpdate;
  * Server-filled fields (status, approvals, totals, audit columns) are not accepted here.
  */
 public record SupplierRequest(
-        @NotBlank(groups = OnCreate.class) @Size(max = 64) String supplierCode,
+        @Size(max = 64) String supplierCode,
         @Size(max = 255) String name,
         @Size(max = 64) String category,
         @Size(max = 255) String contactName,

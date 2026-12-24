@@ -4,6 +4,7 @@ import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
 import lk.timbertrack.core.web.ActionRequest;
+import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.procurement.fr44_suppliers_purchase_orders.api.dto.SupplierRequest;
 import lk.timbertrack.procurement.fr44_suppliers_purchase_orders.api.dto.SupplierResponse;
 import lk.timbertrack.procurement.fr44_suppliers_purchase_orders.domain.Supplier;
@@ -23,9 +24,11 @@ public class SupplierService extends CrudService<Supplier, SupplierRequest, Supp
     private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "supplierCode", "name", "category", "contactName", "phone", "email", "address", "taxNo", "paymentTermsDays", "rating", "status", "blockReason");
     private static final Set<String> SEARCH = Set.of("supplierCode", "name", "category");
 
-    public SupplierService(SupplierRepository repository, AuditService audit) {
-        super(repository, audit);
+    private final ReferenceGenerator references;
 
+    public SupplierService(SupplierRepository repository, AuditService audit, ReferenceGenerator references) {
+        super(repository, audit);
+        this.references = references;
     }
 
     @Override
@@ -70,7 +73,9 @@ public class SupplierService extends CrudService<Supplier, SupplierRequest, Supp
 
     @Override
     protected void beforeCreate(Supplier e, SupplierRequest r) {
-        // TODO(FR-44): add business checks for a new row here (see README.md in this folder).
+        if (e.getSupplierCode() == null || e.getSupplierCode().isBlank()) {
+            e.setSupplierCode(references.next("SUP"));
+        }
     }
 
     @Override
