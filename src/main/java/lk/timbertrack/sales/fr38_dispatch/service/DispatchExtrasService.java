@@ -66,7 +66,7 @@ public class DispatchExtrasService {
                   FROM sales.dispatch_lines l
                   LEFT JOIN inventory.stock_items s ON s.id = l.stock_item_id
                   LEFT JOIN admin.species sp ON sp.id = s.species_id
-                 WHERE l.dispatch_id = ? ORDER BY l.id
+                 WHERE l.dispatch_id = ? AND l.quantity_m3 > 0 ORDER BY l.id
                 """, rs -> {
                     for (String cell : new String[] {text(rs.getString("item_code")), text(rs.getString("description")),
                             text(rs.getBigDecimal("quantity_m3"))}) {
