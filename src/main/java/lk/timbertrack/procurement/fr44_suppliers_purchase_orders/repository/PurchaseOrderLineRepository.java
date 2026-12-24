@@ -1,11 +1,19 @@
 package lk.timbertrack.procurement.fr44_suppliers_purchase_orders.repository;
 
 import java.util.List;
+import java.util.Optional;
+import jakarta.persistence.LockModeType;
 import lk.timbertrack.core.persistence.BaseRepository;
 import lk.timbertrack.procurement.fr44_suppliers_purchase_orders.domain.PurchaseOrderLine;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-/** Data access for procurement.purchase_order_lines. Paging, sorting and filters come from {@link BaseRepository}. */
 public interface PurchaseOrderLineRepository extends BaseRepository<PurchaseOrderLine> {
-    /** Rows of one parent, oldest first. */
+
     List<PurchaseOrderLine> findByPoIdOrderByIdAsc(Long poId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select line from PurchaseOrderLine line where line.id = :id")
+    Optional<PurchaseOrderLine> findByIdForUpdate(@Param("id") Long id);
 }

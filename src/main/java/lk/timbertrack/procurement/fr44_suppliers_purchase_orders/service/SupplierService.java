@@ -3,6 +3,8 @@ package lk.timbertrack.procurement.fr44_suppliers_purchase_orders.service;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.web.ActionRequest;
 import lk.timbertrack.procurement.fr44_suppliers_purchase_orders.api.dto.SupplierRequest;
 import lk.timbertrack.procurement.fr44_suppliers_purchase_orders.api.dto.SupplierResponse;
@@ -11,21 +13,25 @@ import lk.timbertrack.procurement.fr44_suppliers_purchase_orders.repository.Supp
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * FR-44 Suppliers and purchase orders: business logic for procurement.suppliers.
- * List / get / create / update are handled by {@link CrudService} (paging, filters, version check, audit log).
- * Put the business rules in the hooks and action methods below. See README.md in this folder.
- */
 @Service
 public class SupplierService extends CrudService<Supplier, SupplierRequest, SupplierResponse> {
 
-    private static final Set<String> FILTERS = Set.of("supplierCode", "name", "category", "contactName", "phone", "email", "address", "taxNo", "paymentTermsDays", "rating", "status", "blockReason");
-    private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "supplierCode", "name", "category", "contactName", "phone", "email", "address", "taxNo", "paymentTermsDays", "rating", "status", "blockReason");
+    private static final Set<String> FILTERS = Set.of(
+            "supplierCode", "name", "category", "contactName", "phone", "email",
+            "address", "taxNo", "paymentTermsDays", "rating", "status", "blockReason");
+
+    private static final Set<String> SORTS = Set.of(
+            "id", "createdAt", "updatedAt", "supplierCode", "name", "category",
+            "contactName", "phone", "email", "address", "taxNo",
+            "paymentTermsDays", "rating", "status", "blockReason");
+
     private static final Set<String> SEARCH = Set.of("supplierCode", "name", "category");
+
+    private final SupplierRepository supplierRepository;
 
     public SupplierService(SupplierRepository repository, AuditService audit) {
         super(repository, audit);
-
+        this.supplierRepository = repository;
     }
 
     @Override
@@ -69,13 +75,51 @@ public class SupplierService extends CrudService<Supplier, SupplierRequest, Supp
     }
 
     @Override
-    protected void beforeCreate(Supplier e, SupplierRequest r) {
-        // TODO(FR-44): add business checks for a new row here (see README.md in this folder).
+    protected void beforeCreate(Supplier entity, SupplierRequest request) {
+        String code = entity.getSupplierCode();
+
+        if (code == null || code.isBlank()) {
+            throw new ApiException(
+                    PlatformErrorCode.VALIDATION_FAILED,
+                    "Supplier code is required.");
+        }
+
+        if (supplierRepository.existsBySupplierCode(code)) {
+            throw new ApiException(
+                    PlatformErrorCode.DATA_CONFLICT,
+                    "A supplier with this supplier code already exists.");
+        }
+
+        entity.setSupplierCode(code.trim());
+        entity.setStatus("PENDING");
+        entity.setBlockReason(null);
     }
 
     @Override
-    protected void beforeUpdate(Supplier e, SupplierRequest r) {
-        // TODO(FR-44): block changes that the current status does not allow (for example after approval).
+    protected void beforeUpdate(Supplier entity, SupplierRequest request) {
+        if (!"PENDING".equals(entity.getStatus())) {
+            throw new ApiException(
+                    PlatformErrorCode.INVALID_STATUS,
+                    "Only PENDING suppliers can be updated.");
+        }
+
+        if (request.supplierCode() != null) {
+            String code = request.supplierCode().trim();
+
+            if (code.isBlank()) {
+                throw new ApiException(
+                        PlatformErrorCode.VALIDATION_FAILED,
+                        "Supplier code cannot be blank.");
+            }
+
+            if (supplierRepository.existsBySupplierCodeAndIdNot(code, entity.getId())) {
+                throw new ApiException(
+                        PlatformErrorCode.DATA_CONFLICT,
+                        "A supplier with this supplier code already exists.");
+            }
+
+            entity.setSupplierCode(code);
+        }
     }
 
     /**
@@ -84,19 +128,31 @@ public class SupplierService extends CrudService<Supplier, SupplierRequest, Supp
      */
     @Transactional
     public SupplierResponse approve(Long id, ActionRequest body) {
-        // TODO(FR-44): add any extra checks this step needs.
-        return transition(id, body, "approve", Set.of("PENDING", "BLOCKED"), "APPROVED", false, e -> { });
+        return transition(
+                id,
+                body,
+                "approve",
+                Set.of("PENDING", "BLOCKED"),
+                "APPROVED",
+                false,
+                entity -> entity.setBlockReason(null));
     }
 
     /**
-     * Block the supplier (store block_reason).
+     * Block the supplier and store the supplied reason.
      * Status: PENDING / APPROVED -> BLOCKED.
      */
     @Transactional
     public SupplierResponse block(Long id, ActionRequest body) {
         requireReason(body);
-        // TODO(FR-44): add any extra checks this step needs.
-        return transition(id, body, "block", Set.of("PENDING", "APPROVED"), "BLOCKED", false, e -> e.setBlockReason(body.reason()));
-    }
 
+        return transition(
+                id,
+                body,
+                "block",
+                Set.of("PENDING", "APPROVED"),
+                "BLOCKED",
+                false,
+                entity -> entity.setBlockReason(body.reason().trim()));
+    }
 }

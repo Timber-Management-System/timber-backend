@@ -1,9 +1,12 @@
 package lk.timbertrack.procurement.fr44_suppliers_purchase_orders.service;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.core.web.ActionRequest;
 import lk.timbertrack.procurement.fr44_suppliers_purchase_orders.api.dto.PurchaseOrderLineRequest;
@@ -17,11 +20,6 @@ import lk.timbertrack.procurement.fr44_suppliers_purchase_orders.repository.Purc
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * FR-44 Suppliers and purchase orders: business logic for procurement.purchase_orders.
- * List / get / create / update are handled by {@link CrudService} (paging, filters, version check, audit log).
- * Put the business rules in the hooks and action methods below. See README.md in this folder.
- */
 @Service
 public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrderRequest, PurchaseOrderResponse> {
 
@@ -32,7 +30,11 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
     private final ReferenceGenerator references;
     private final PurchaseOrderLineRepository purchaseOrderLineRepository;
 
-    public PurchaseOrderService(PurchaseOrderRepository repository, AuditService audit, ReferenceGenerator references, PurchaseOrderLineRepository purchaseOrderLineRepository) {
+    public PurchaseOrderService(
+            PurchaseOrderRepository repository,
+            AuditService audit,
+            ReferenceGenerator references,
+            PurchaseOrderLineRepository purchaseOrderLineRepository) {
         super(repository, audit);
         this.references = references;
         this.purchaseOrderLineRepository = purchaseOrderLineRepository;
@@ -79,16 +81,31 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
     }
 
     @Override
-    protected void beforeCreate(PurchaseOrder e, PurchaseOrderRequest r) {
-        // TODO(FR-44): add business checks for a new row here (see README.md in this folder).
-        if (e.getPoNo() == null) {
-            e.setPoNo(references.next("PO"));
+    protected void beforeCreate(PurchaseOrder entity, PurchaseOrderRequest request) {
+        validateDates(entity.getOrderDate(), entity.getExpectedDate());
+
+        if (entity.getPoNo() == null) {
+            entity.setPoNo(references.next("PO"));
         }
     }
 
     @Override
-    protected void beforeUpdate(PurchaseOrder e, PurchaseOrderRequest r) {
-        // TODO(FR-44): block changes that the current status does not allow (for example after approval).
+    protected void beforeUpdate(PurchaseOrder entity, PurchaseOrderRequest request) {
+        if (!"DRAFT".equals(entity.getStatus())) {
+            throw new ApiException(
+                    PlatformErrorCode.INVALID_STATUS,
+                    "Only draft purchase orders can be updated.");
+        }
+
+        validateDates(entity.getOrderDate(), entity.getExpectedDate());
+    }
+
+    private void validateDates(LocalDate orderDate, LocalDate expectedDate) {
+        if (orderDate != null && expectedDate != null && expectedDate.isBefore(orderDate)) {
+            throw new ApiException(
+                    PlatformErrorCode.VALIDATION_FAILED,
+                    "Expected delivery date cannot be before the order date.");
+        }
     }
 
     /**
@@ -97,18 +114,22 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
      */
     @Transactional
     public PurchaseOrderResponse submit(Long id, ActionRequest body) {
-        // TODO(FR-44): add any extra checks this step needs.
-        return transition(id, body, "submit", Set.of("DRAFT"), "PENDING", false, e -> { });
+        if (purchaseOrderLineRepository.findByPoIdOrderByIdAsc(id).isEmpty()) {
+            throw new ApiException(
+                    PlatformErrorCode.VALIDATION_FAILED,
+                    "A purchase order must contain at least one line before submission.");
+        }
+
+        return transition(id, body, "submit", Set.of("DRAFT"), "PENDING", false, entity -> { });
     }
 
     /**
-     * Approve the PO. BR-07 maker-checker.
-     * Status: PENDING -> APPROVED. Records approved_by / approved_at and checks BR-07 (maker cannot approve).
+     * Approve the PO. BR-07 maker-checker is enforced by CrudService.transition.
+     * Status: PENDING -> APPROVED.
      */
     @Transactional
     public PurchaseOrderResponse approve(Long id, ActionRequest body) {
-        // TODO(FR-44): call BR-07 here before the status changes, then add any extra checks this step needs.
-        return transition(id, body, "approve", Set.of("PENDING"), "APPROVED", true, e -> { });
+        return transition(id, body, "approve", Set.of("PENDING"), "APPROVED", true, entity -> { });
     }
 
     /**
@@ -118,28 +139,37 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
     @Transactional
     public PurchaseOrderResponse cancel(Long id, ActionRequest body) {
         requireReason(body);
-        // TODO(FR-44): add any extra checks this step needs.
-        return transition(id, body, "cancel", Set.of("DRAFT", "PENDING", "APPROVED"), "CANCELLED", false, e -> { });
+        return transition(id, body, "cancel", Set.of("DRAFT", "PENDING", "APPROVED"), "CANCELLED", false, entity -> { });
     }
 
-    /** procurement.purchase_order_lines rows under one purchase_orders row. */
+    /** Lists purchase order lines belonging to a purchase order. */
     @Transactional(readOnly = true)
     public List<PurchaseOrderLineResponse> listLines(Long id) {
         load(id);
-        return purchaseOrderLineRepository.findByPoIdOrderByIdAsc(id).stream().map(PurchaseOrderLineMapper::toResponse).toList();
+        return purchaseOrderLineRepository.findByPoIdOrderByIdAsc(id)
+                .stream()
+                .map(PurchaseOrderLineMapper::toResponse)
+                .toList();
     }
 
-    /** Adds one procurement.purchase_order_lines row under a purchase_orders row. */
+    /** Adds a line to a draft purchase order. */
     @Transactional
     public PurchaseOrderLineResponse addPurchaseOrderLine(Long id, PurchaseOrderLineRequest request) {
-        load(id);
-        // TODO(FR-44): check the parent's status allows new lines and apply any business rule.
+        PurchaseOrder parent = load(id);
+
+        if (!"DRAFT".equals(parent.getStatus())) {
+            throw new ApiException(
+                    PlatformErrorCode.INVALID_STATUS,
+                    "Purchase order lines can only be added while the purchase order is in DRAFT status.");
+        }
+
         PurchaseOrderLine child = new PurchaseOrderLine();
         PurchaseOrderLineMapper.apply(request, child);
         child.setPoId(id);
         child = purchaseOrderLineRepository.saveAndFlush(child);
-        PurchaseOrderLineResponse out = PurchaseOrderLineMapper.toResponse(child);
-        audit.record("CREATE", "procurement.purchase_order_lines", child.getId(), null, out);
-        return out;
+
+        PurchaseOrderLineResponse response = PurchaseOrderLineMapper.toResponse(child);
+        audit.record("CREATE", "procurement.purchase_order_lines", child.getId(), null, response);
+        return response;
     }
 }
