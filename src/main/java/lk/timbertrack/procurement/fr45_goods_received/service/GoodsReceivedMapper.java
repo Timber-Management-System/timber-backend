@@ -19,6 +19,7 @@ public final class GoodsReceivedMapper {
                 e.getReceivedOn(),
                 e.getReceivedBy(),
                 e.getStatus(),
+                e.getDeliveryRef(),
                 e.getNotes(),
                 e.getVersion(),
                 e.getCreatedAt(),
@@ -40,6 +41,9 @@ public final class GoodsReceivedMapper {
         }
         if (r.receivedBy() != null) {
             e.setReceivedBy(r.receivedBy());
+        }
+        if (r.deliveryRef() != null) {
+            e.setDeliveryRef(r.deliveryRef());
         }
         if (r.notes() != null) {
             e.setNotes(r.notes());
