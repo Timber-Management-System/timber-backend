@@ -1,6 +1,7 @@
 package lk.timbertrack.sawmill.fr25_processing_orders.service;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -11,7 +12,6 @@ import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
 import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.error.NotFoundException;
-import lk.timbertrack.core.error.NotImplementedYetException;
 import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.core.web.ActionRequest;
@@ -56,10 +56,11 @@ public class ProcessingOrderService extends CrudService<ProcessingOrder, Process
     private final TimberLogService timberLogs;
     private final StockItemService stockItems;
     private final LocationService locations;
+    private final ProcessingStock stock;
 
     public ProcessingOrderService(ProcessingOrderRepository repository, AuditService audit,
             ReferenceGenerator references, ProcessingInputRepository inputs, PlannedOutputRepository outputs,
-            TimberLogService timberLogs, StockItemService stockItems, LocationService locations) {
+            TimberLogService timberLogs, StockItemService stockItems, LocationService locations, ProcessingStock stock) {
         super(repository, audit);
         this.orders = repository;
         this.references = references;
@@ -68,6 +69,7 @@ public class ProcessingOrderService extends CrudService<ProcessingOrder, Process
         this.timberLogs = timberLogs;
         this.stockItems = stockItems;
         this.locations = locations;
+        this.stock = stock;
     }
 
     @Override
@@ -130,10 +132,7 @@ public class ProcessingOrderService extends CrudService<ProcessingOrder, Process
         return validateCandidate(logId);
     }
 
-    /**
-     * Validate the release request, but do not change stock or state until FR-29/FR-31
-     * expose a transactional reservation operation. A read check is not a reservation.
-     */
+    /** Reserves every selected log in stock; the order is then NOT_STARTED. */
     @Transactional
     public ProcessingOrderResponse release(Long id, ActionRequest body) {
         ProcessingOrder order = lockOrder(id);
@@ -158,42 +157,63 @@ public class ProcessingOrderService extends CrudService<ProcessingOrder, Process
             throw validation("Target output cannot exceed input volume.");
         }
         requireWithinInput(sumOutputs(activeOutputs(id)), total);
-        throw pending("POST /sawmill/processing-orders/{id}/release");
+        for (ProcessingInput input : selected) {
+            stock.reserve(input.getLogId(), input.getVolumeM3());
+            input.setAllocated(true);
+        }
+        inputs.saveAllAndFlush(selected);
+        return transition(id, body, "release", Set.of("DRAFT"), "NOT_STARTED", false, e -> { });
     }
 
-    /** Stock issue and consumption must be posted by the inventory service before start is enabled. */
+    /** Issues the reserved logs to the mill. */
     @Transactional
     public ProcessingOrderResponse start(Long id, ActionRequest body) {
         ProcessingOrder order = lockOrder(id);
         checkVersion(order, body.version());
-        requireStatus(order, Set.of("NOT_STARTED", "PLANNED"), "start");
-        throw pending("POST /sawmill/processing-orders/{id}/start");
+        requireStatus(order, Set.of("NOT_STARTED"), "start");
+        List<ProcessingInput> selected = activeInputs(id);
+        if (selected.isEmpty()) {
+            throw validation("This order has no input logs.");
+        }
+        for (ProcessingInput input : selected) {
+            stock.issue(id, input.getLogId(), input.getVolumeM3());
+            input.setIssuedAt(Instant.now());
+        }
+        inputs.saveAllAndFlush(selected);
+        return transition(id, body, "start", Set.of("NOT_STARTED"), "IN_PROGRESS", false, e -> { });
     }
 
-    /** Actual production outputs and stock posting belong to FR-26 and FR-31. */
+    /** Needs a POSTED production output (FR-26); the input logs become PROCESSED. */
     @Transactional
     public ProcessingOrderResponse complete(Long id, ActionRequest body) {
         ProcessingOrder order = lockOrder(id);
         checkVersion(order, body.version());
         requireStatus(order, Set.of("IN_PROGRESS"), "complete");
-        throw pending("POST /sawmill/processing-orders/{id}/complete");
+        stock.requirePostedOutput(id);
+        stock.markProcessed(activeInputs(id).stream().map(ProcessingInput::getLogId).toList());
+        return transition(id, body, "complete", Set.of("IN_PROGRESS"), "COMPLETED", false, e -> { });
     }
 
-    /** Drafts have no inventory reservation. Released-order cancellation requires inventory integration. */
+    /** A draft, or a released order that has not started (its reservations are freed). */
     @Transactional
     public ProcessingOrderResponse cancel(Long id, ActionRequest body) {
         ProcessingOrder order = lockOrder(id);
         checkVersion(order, body.version());
-        requireStatus(order, Set.of("DRAFT", "NOT_STARTED", "PLANNED"), "cancel");
+        requireStatus(order, Set.of("DRAFT", "NOT_STARTED"), "cancel");
         requireReason(body);
         String reason = body.reason().trim();
         if (reason.length() > 1000) {
             throw validation("Cancellation reason cannot exceed 1000 characters.");
         }
-        if (!"DRAFT".equals(order.getStatus()) || activeInputs(id).stream().anyMatch(ProcessingInput::isAllocated)) {
-            throw pending("POST /sawmill/processing-orders/{id}/cancel (released order)");
+        if ("NOT_STARTED".equals(order.getStatus())) {
+            List<ProcessingInput> selected = activeInputs(id).stream().filter(ProcessingInput::isAllocated).toList();
+            for (ProcessingInput input : selected) {
+                stock.release(input.getLogId(), input.getVolumeM3());
+                input.setAllocated(false);
+            }
+            inputs.saveAllAndFlush(selected);
         }
-        return transition(id, body, "cancel", Set.of("DRAFT"), "CANCELLED", false,
+        return transition(id, body, "cancel", Set.of("DRAFT", "NOT_STARTED"), "CANCELLED", false,
                 e -> e.setCancelReason(reason));
     }
 
@@ -464,7 +484,4 @@ public class ProcessingOrderService extends CrudService<ProcessingOrder, Process
         return new ApiException(PlatformErrorCode.DATA_CONFLICT, message);
     }
 
-    private static NotImplementedYetException pending(String action) {
-        return new NotImplementedYetException("FR-25", action);
-    }
 }
