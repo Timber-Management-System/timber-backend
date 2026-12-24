@@ -106,12 +106,22 @@ public class GoodsReceivedService extends CrudService<GoodsReceived, GoodsReceiv
         if (e.getReceivedOn() == null) {
             e.setReceivedOn(CompanyClock.today());
         }
+        checkReceivedOn(e);
         e.setReceivedBy(CurrentUser.idOrNull());
     }
 
     @Override
     protected void beforeUpdate(GoodsReceived e, GoodsReceivedRequest r) {
-        // TODO(FR-45): block changes that the current status does not allow (for example after approval).
+        if (!"DRAFT".equals(e.getStatus())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Only draft goods received notes can be updated.");
+        }
+        checkReceivedOn(e);
+    }
+
+    private static void checkReceivedOn(GoodsReceived e) {
+        if (e.getReceivedOn() != null && e.getReceivedOn().isAfter(CompanyClock.today())) {
+            throw invalid("The received date cannot be in the future.");
+        }
     }
 
     /**
@@ -217,8 +227,13 @@ public class GoodsReceivedService extends CrudService<GoodsReceived, GoodsReceiv
         if (onOrder == null || onOrder == 0) {
             throw invalid("Choose a line of this note's purchase order.");
         }
+        if (request.qtyRejected() != null && request.qtyRejected().signum() > 0
+                && (request.rejectReason() == null || request.rejectReason().isBlank())) {
+            throw invalid("Give the reason for the rejected quantity.");
+        }
         GoodsReceivedLine child = new GoodsReceivedLine();
         GoodsReceivedLineMapper.apply(request, child);
+        child.setMovementId(null); // set by posting only
         child.setGrnId(id);
         child = goodsReceivedLineRepository.saveAndFlush(child);
         GoodsReceivedLineResponse out = GoodsReceivedLineMapper.toResponse(child);
