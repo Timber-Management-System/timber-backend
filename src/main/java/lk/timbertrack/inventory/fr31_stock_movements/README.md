@@ -26,7 +26,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | PUT | /api/v1/inventory/stock-movements/adjustments/{id} | INVENTORY.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
 | POST | /api/v1/inventory/stock-movements/adjustments/{id}/approve | INVENTORY.APPROVE | Works + TODO checks | PENDING_APPROVAL → APPROVED. Approve the adjustment. BR-07 maker-checker; BR-05 stock must not go negative; then post an ADJUSTMENT movement and store movement_id (BR-09: adjust, never delete). |
 | POST | /api/v1/inventory/stock-movements/adjustments/{id}/reject | INVENTORY.APPROVE | Works + TODO checks | PENDING_APPROVAL → REJECTED. Reject the adjustment. |
-| POST | /api/v1/inventory/stock-movements/transfer | INVENTORY.CREATE | 501 TODO | Move stock between locations: one OUT and one IN movement in one transaction. BR-05 no negative stock. |
+| POST | /api/v1/inventory/stock-movements/transfer | INVENTORY.CREATE | Works | Move stock between locations: one OUT and one IN movement in one transaction. BR-05 no negative stock. |
 
 ## Tables owned by this FR
 
@@ -52,7 +52,7 @@ Call the rule class from your service. Never copy its logic.
 - [ ] `service/StockAdjustmentService.java` → `beforeUpdate`: block changes the current status does not allow.
 - [ ] `service/StockAdjustmentService.java` → `approve`: call BR-05, BR-07, BR-09 before the status changes. Approve the adjustment. BR-07 maker-checker; BR-05 stock must not go negative; then post an ADJUSTMENT movement and store movement_id (BR-09: adjust, never delete).
 - [ ] `service/StockAdjustmentService.java` → `reject`: Reject the adjustment.
-- [ ] `service/StockMovementsExtrasService.java` → `transfer` (now 501): Move stock between locations: one OUT and one IN movement in one transaction. BR-05 no negative stock. Replace `JsonNode` with a DTO record.
+- [x] `service/StockMovementsExtrasService.java` → `transfer`: Move stock between locations: one OUT and one IN movement in one transaction. BR-05 no negative stock. Replace `JsonNode` with a DTO record.
 - [ ] Tests: add `src/test/java/lk/timbertrack/inventory/fr31_stock_movements/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-31)` and `NotImplementedYetException`.

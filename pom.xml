@@ -30,6 +30,7 @@
         <!-- OpenPDF 2.0.x is the last line built for Java 17; 2.1.0 and later need Java 21. -->
         <openpdf.version>2.0.7</openpdf.version>
         <tika.version>3.4.0</tika.version>
+        <zxing.version>3.5.3</zxing.version>
         <bucket4j.version>8.23.0</bucket4j.version>
         <totp.version>1.7.1</totp.version>
         <archunit.version>1.5.1</archunit.version>
@@ -149,6 +150,13 @@
             <groupId>com.github.librepdf</groupId>
             <artifactId>openpdf</artifactId>
             <version>${openpdf.version}</version>
+        </dependency>
+
+        <!-- QR codes on log tags (FR-17). -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>${zxing.version}</version>
         </dependency>
 
         <!-- Tests -->

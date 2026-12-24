@@ -18,7 +18,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 
 | Method | Path | Permission | State | What it does |
 | --- | --- | --- | --- | --- |
-| GET | /api/v1/search | signed in | 501 TODO | Search permits, trees, logs, trips, customers, orders and invoices by number or name; only return areas the user may READ. |
+| GET | /api/v1/search | signed in | Works | Search permits, trees, logs, trips, customers, orders and invoices by number or name; only return areas the user may READ. |
 
 ## Tables owned by this FR
 
@@ -35,7 +35,7 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/SearchService.java` → `search` (now 501): Search permits, trees, logs, trips, customers, orders and invoices by number or name; only return areas the user may READ. Replace `JsonNode` with a DTO record.
+- [x] `service/SearchService.java` → `search`: Search permits, trees, logs, trips, customers, orders and invoices by number or name; only return areas the user may READ. Replace `JsonNode` with a DTO record.
 - [ ] Tests: add `src/test/java/lk/timbertrack/reporting/wr03_search/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(WR-03)` and `NotImplementedYetException`.

@@ -1,6 +1,8 @@
 package lk.timbertrack.admin.fr58_backup_config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -9,8 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import lk.timbertrack.admin.fr58_backup_config.service.SettingsService;
 import lk.timbertrack.support.ApiTestBase;
 import org.junit.jupiter.api.Test;
@@ -54,7 +58,7 @@ class BackupConfigIntegrationTest extends ApiTestBase {
         weak.put("mfaForAdmins", false);
         call(putJson("/api/v1/settings/security", weak)).andExpect(status().isBadRequest());
         call(putJson("/api/v1/settings/entry", Map.of("values", Map.of("deadlineDays", 5), "version", 99)))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
         assertThat(settings.entryDeadlineDays()).isEqualTo(3);
         assertThat(settings.transportTolerancePct()).isEqualByComparingTo("2.0");
     }
@@ -66,7 +70,7 @@ class BackupConfigIntegrationTest extends ApiTestBase {
 
         call(getJson("/api/v1/backups/schedule")).andExpect(status().isOk()).andExpect(jsonPath("$.time").value("02:00"));
         Map<String, Object> schedule = Map.of("enabled", true, "time", "01:30", "retentionDays", 21, "storageLocation", "LOCAL",
-                "notifyOnFailure", true);
+            "notifyOnFailure", true);
         call(putJson("/api/v1/backups/schedule", schedule)).andExpect(status().isOk()).andExpect(jsonPath("$.retentionDays").value(21));
         assertThat(jdbc.queryForObject("SELECT cron FROM admin.backup_schedule ORDER BY id LIMIT 1", String.class)).isEqualTo("0 30 1 * * *");
 
@@ -85,21 +89,21 @@ class BackupConfigIntegrationTest extends ApiTestBase {
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("manual.dump"), "dump-bytes");
         Map<String, Object> ok = new LinkedHashMap<>(Map.of("id", manual.get("id").asLong(), "status", "SUCCESS", "fileName", "manual.dump",
-                "sizeBytes", 10, "sha256", "a".repeat(64)));
+            "sizeBytes", 10, "sha256", "a".repeat(64)));
         internal(post("/api/v1/internal/backups/result").contentType(MediaType.APPLICATION_JSON).content(toJson(ok)))
-                .andExpect(status().isOk());
+            .andExpect(status().isOk());
         long id = manual.get("id").asLong();
         assertThat(body(call(getJson("/api/v1/backups/{id}", id))).get("status").asText()).isEqualTo("SUCCESS");
         assertThat(call(get("/api/v1/backups/{id}/download", id)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
-                .isEqualTo("dump-bytes");
+            .isEqualTo("dump-bytes");
 
         // Restore: password again and the word RESTORE; a SAFETY backup runs first, then the restore.
         call(postJson("/api/v1/backups/{id}/restore", Map.of("password", "Admin-Pass-1", "confirmation", "restore please"), id))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CONFIRMATION"));
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CONFIRMATION"));
         call(postJson("/api/v1/backups/{id}/restore", Map.of("password", "wrong", "confirmation", "RESTORE"), id))
-                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("INVALID_PASSWORD"));
+            .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("INVALID_PASSWORD"));
         JsonNode restore = body(call(postJson("/api/v1/backups/{id}/restore", Map.of("password", "Admin-Pass-1", "confirmation", "RESTORE"), id))
-                .andExpect(status().isAccepted()));
+            .andExpect(status().isAccepted()));
         assertThat(restore.get("restorePending").asBoolean()).isTrue();
         call(postJson("/api/v1/backups", null)).andExpect(status().isConflict());
 
@@ -108,18 +112,18 @@ class BackupConfigIntegrationTest extends ApiTestBase {
         assertThat(safety.get("type").asText()).isEqualTo("SAFETY");
         assertThat(work.get("restores")).isEmpty(); // waits for the safety backup
         internal(post("/api/v1/internal/backups/result").contentType(MediaType.APPLICATION_JSON).content(toJson(Map.of(
-                "id", safety.get("id").asLong(), "status", "SUCCESS", "fileName", "safety.dump", "sizeBytes", 5)))).andExpect(status().isOk());
+            "id", safety.get("id").asLong(), "status", "SUCCESS", "fileName", "safety.dump", "sizeBytes", 5)))).andExpect(status().isOk());
         work = internal(get("/api/v1/internal/backups/pending")).andReturnBody();
         assertThat(work.get("restores").get(0).get("fileName").asText()).isEqualTo("manual.dump");
         internal(post("/api/v1/internal/backups/{id}/restore-result", id).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"success\":true}")).andExpect(status().isOk());
+            .content("{\"success\":true}")).andExpect(status().isOk());
         JsonNode restored = body(call(getJson("/api/v1/backups/{id}", id)));
         assertThat(restored.get("restorePending").asBoolean()).isFalse();
         assertThat(restored.path("restoredAt").isMissingNode()).isFalse();
 
         // A scheduled backup that fails tells the administrators (FR-58, FR-56).
         internal(post("/api/v1/internal/backups/result").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"status\":\"FAILED\",\"error\":\"disk full\"}")).andExpect(status().isOk());
+            .content("{\"status\":\"FAILED\",\"error\":\"disk full\"}")).andExpect(status().isOk());
         JsonNode notes = body(call(getJson("/api/v1/notifications")));
         assertThat(notes.get("items").get(0).get("event").asText()).isEqualTo("job-failed");
 
@@ -131,6 +135,58 @@ class BackupConfigIntegrationTest extends ApiTestBase {
 
         signInAs("SALES");
         call(postJson("/api/v1/backups", null)).andExpect(status().isForbidden());
+    }
+
+    // ---- edge cases added for FR-58.1 to FR-58.6, SEC and BR-09 ----
+
+    @Test
+    void backupEndpointsNeedReadPermission() throws Exception {
+        signInAs("FIELD_TEAM");
+        call(getJson("/api/v1/backups")).andExpect(status().isForbidden());
+        call(getJson("/api/v1/backups/summary")).andExpect(status().isForbidden());
+        call(getJson("/api/v1/backups/schedule")).andExpect(status().isForbidden());
+        call(getJson("/api/v1/backups/{id}/download", 1L)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void auditorCannotChangeSettingsScheduleOrRestore() throws Exception {
+        signInAs("ADMIN");
+        JsonNode general = body(call(getJson("/api/v1/settings/general")).andExpect(status().isOk()));
+
+        signInAs("AUDITOR");
+        call(putJson("/api/v1/settings/general", general)).andExpect(status().isForbidden());
+        call(putJson("/api/v1/backups/schedule", Map.of("enabled", true, "time", "03:00", "retentionDays", 10,
+            "storageLocation", "LOCAL", "notifyOnFailure", true))).andExpect(status().isForbidden());
+        call(postJson("/api/v1/backups/{id}/restore", Map.of("password", "x", "confirmation", "RESTORE"), 1L))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unknownSettingsSectionIsNotFound() throws Exception {
+        signInAs("ADMIN");
+        call(getJson("/api/v1/settings/{section}", "nonsense")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void settingsListHasTheMainSections() throws Exception {
+        signInAs("ADMIN");
+        JsonNode list = body(call(getJson("/api/v1/settings")).andExpect(status().isOk()));
+        assertThat(list.isArray()).isTrue();
+        Set<String> names = new HashSet<>();
+        list.forEach(n -> names.add(n.get("section").asText()));
+        assertThat(names).contains("general", "security");
+    }
+
+    @Test
+    void backupsCanNeverBeDeleted() throws Exception {
+        signInAs("ADMIN");
+        call(delete("/api/v1/backups/{id}", 1L).with(csrf())).andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test
+    void internalBackupEndpointRefusesANormalSession() throws Exception {
+        signInAs("ADMIN");
+        call(getJson("/api/v1/internal/backups/pending")).andExpect(status().isForbidden());
     }
 
     /** Calls an internal endpoint as the backup container (no session, X-Backup-Token). */

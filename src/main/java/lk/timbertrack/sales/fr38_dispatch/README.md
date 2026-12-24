@@ -27,7 +27,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | POST | /api/v1/sales/dispatches/{id}/cancel | CUSTOMERS_SALES.APPROVE | Works + TODO checks | SCHEDULED → CANCELLED. Cancel a scheduled dispatch. |
 | GET | /api/v1/sales/dispatches/{id}/lines | CUSTOMERS_SALES.READ | Works | List sales.dispatch_lines |
 | POST | /api/v1/sales/dispatches/{id}/lines | CUSTOMERS_SALES.UPDATE | Works + TODO checks | Add a sales.dispatch_lines row |
-| GET | /api/v1/sales/dispatches/{id}/note | CUSTOMERS_SALES.READ | 501 TODO | Printable dispatch note (PDF). |
+| GET | /api/v1/sales/dispatches/{id}/note | CUSTOMERS_SALES.READ | Works | Printable dispatch note (PDF). |
 
 ## Tables owned by this FR
 
@@ -54,7 +54,7 @@ Call the rule class from your service. Never copy its logic.
 - [ ] `service/DispatchService.java` → `deliver`: Record delivery (received_by, delivered_at).
 - [ ] `service/DispatchService.java` → `cancel`: Cancel a scheduled dispatch.
 - [ ] `service/DispatchService.java` → `addDispatchLine`: check the parent status allows new lines.
-- [ ] `service/DispatchExtrasService.java` → `note` (now 501): Printable dispatch note (PDF). Replace `JsonNode` with a DTO record.
+- [x] `service/DispatchExtrasService.java` → `note`: Printable dispatch note (PDF). Replace `JsonNode` with a DTO record.
 - [ ] Tests: add `src/test/java/lk/timbertrack/sales/fr38_dispatch/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-38)` and `NotImplementedYetException`.

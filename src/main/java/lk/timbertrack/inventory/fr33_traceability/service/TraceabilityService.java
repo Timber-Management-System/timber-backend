@@ -1,5 +1,6 @@
 package lk.timbertrack.inventory.fr33_traceability.service;
 
+import lk.timbertrack.core.web.ApiPaths;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -98,6 +99,7 @@ public class TraceabilityService {
                        st.height_m          AS tree_height_m,
                        st.latitude          AS tree_latitude,
                        st.longitude         AS tree_longitude,
+                       st.photo_file_id     AS tree_photo_file_id,
                        st.surveyed_on       AS tree_surveyed_on,
 
                        tr.id                AS trip_id,
@@ -236,7 +238,8 @@ public class TraceabilityService {
                 rs.getBigDecimal("tree_height_m"),
                 rs.getBigDecimal("tree_latitude"),
                 rs.getBigDecimal("tree_longitude"),
-                toLocalDate(rs.getDate("tree_surveyed_on")));
+                toLocalDate(rs.getDate("tree_surveyed_on")),
+                treePhotoUrl(rs));
 
         FelledTreeNode felledTree = new FelledTreeNode(
                 felledTreeId,
@@ -354,5 +357,11 @@ public class TraceabilityService {
 
     private static Instant toInstant(Timestamp sqlTimestamp) {
         return sqlTimestamp != null ? sqlTimestamp.toInstant() : null;
+    }
+
+    /** Where the survey photo is served (FR-11); null when no file was uploaded, so the page shows the GPS card. */
+    private static String treePhotoUrl(ResultSet rs) throws SQLException {
+        Long fileId = rs.getObject("tree_photo_file_id", Long.class);
+        return fileId == null ? null : ApiPaths.V1 + "/site-tree/trees/" + rs.getLong("tree_id") + "/photo";
     }
 }

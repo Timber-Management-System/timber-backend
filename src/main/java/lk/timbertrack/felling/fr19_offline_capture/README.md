@@ -20,8 +20,25 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | --- | --- | --- | --- | --- |
 | GET | /api/v1/field-capture/entries | TREES_FELLING.READ | Works | List felling.field_sync_entries (paging, filters, sort, q) |
 | GET | /api/v1/field-capture/entries/{id} | TREES_FELLING.READ | Works | Get one row |
-| GET | /api/v1/field-capture/reference | TREES_FELLING.READ | 501 TODO | Everything the phone needs offline: active permits, sites, lots, approved trees, species and volume settings. |
-| POST | /api/v1/field-capture/sync | TREES_FELLING.CREATE | 501 TODO | Receive a batch of offline entries. Idempotent by client_uuid: a uuid already stored returns its stored result. Apply each entry with the normal FR-16/17 services and store SYNCED / FAILED / CONFLICT / QUOTA_HOLD. |
+| GET | /api/v1/field-capture/reference | TREES_FELLING.READ | Works | Everything the phone needs offline: active permits, sites, lots, approved trees, species and volume settings. |
+| POST | /api/v1/field-capture/sync | TREES_FELLING.CREATE | Works | Receive a batch of offline entries. Idempotent by client_uuid: a uuid already stored returns its stored result. Apply each entry with the normal FR-16/17 services and store SYNCED / FAILED / CONFLICT / QUOTA_HOLD. |
+| POST | /api/v1/field-capture/entries | TREES_FELLING.CREATE | Works | One entry from the capture page (TREE_SURVEY, FELLING_LOG or LOG_TAG). Answers SYNCED, CONFLICT or QUOTA_HOLD; idempotent by clientId. |
+| POST | /api/v1/field-capture/entries/{clientId}/resolve | TREES_FELLING.UPDATE | Works | KEEP_DEVICE (audited overwrite of the log, BR-09) or KEEP_SERVER for an entry in CONFLICT. |
+| POST | /api/v1/field-capture/entries/{clientId}/notify-compliance | TREES_FELLING.CREATE | Works | FR-56 felling-blocked notice for an entry held on the quota (once). |
+
+### Entries from the capture page (`FieldCaptureService`)
+
+- **TREE_SURVEY** creates the tree through FR-11 (it waits for FR-12 approval; a protected species is saved PROTECTED, BR-02),
+  with the photo when the phone sent one (a data URL). `serverRef` is the tree's tag.
+- **FELLING_LOG** needs an APPROVED tree (`data.treeId` = its tag). The first log of a tree records the felling (FR-16) on the
+  lot's open work order and marks the tree FELLED. Every log is recorded against the permit quota through FR-06 (BR-01):
+  over the quota the answer is QUOTA_HOLD and nothing is saved. The log is saved through FR-17 with the phone's log id.
+- **LOG_TAG** puts the QR tag on a saved log.
+- A log id or tag already on the server with other values is a **CONFLICT** with the server's copy; it is never overwritten
+  by a sync. Unknown trees or logs, closed lots and other problems are normal API errors (the entry is stored FAILED and
+  the phone tries again later).
+- The answer is stored on the entry (`outcome`), so a retried send gets the same answer.
+- Reference data also gives each permit's `quotaLeftM3` and each species' `nameSi` / `nameTa`.
 
 ## Tables owned by this FR
 

@@ -22,10 +22,18 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | GET | /api/v1/felling/equipment-usage/{id} | TREES_FELLING.READ | Works | Get one row |
 | POST | /api/v1/felling/equipment-usage | TREES_FELLING.CREATE | Works + TODO checks | Create (beforeCreate hook) |
 | PUT | /api/v1/felling/equipment-usage/{id} | TREES_FELLING.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
+| POST | /api/v1/felling/equipment-usage/{id}/submit | TREES_FELLING.UPDATE | Works | DRAFT → SUBMITTED. Send the equipment record for approval. |
+| POST | /api/v1/felling/equipment-usage/{id}/approve | TREES_FELLING.APPROVE | Works | SUBMITTED → APPROVED (locked). BR-07. |
+| POST | /api/v1/felling/equipment-usage/{id}/return | TREES_FELLING.APPROVE | Works | SUBMITTED → DRAFT with a note (reason). BR-07. |
+| POST | /api/v1/felling/equipment-usage/{id}/void | TREES_FELLING.UPDATE | Works | DRAFT / SUBMITTED → VOID with a reason (BR-09). |
 | GET | /api/v1/felling/labour-records | TREES_FELLING.READ | Works | List felling.labour_records (paging, filters, sort, q) |
 | GET | /api/v1/felling/labour-records/{id} | TREES_FELLING.READ | Works | Get one row |
 | POST | /api/v1/felling/labour-records | TREES_FELLING.CREATE | Works + TODO checks | Create (beforeCreate hook) |
 | PUT | /api/v1/felling/labour-records/{id} | TREES_FELLING.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
+| POST | /api/v1/felling/labour-records/{id}/submit | TREES_FELLING.UPDATE | Works | DRAFT → SUBMITTED. Send the labour record for approval. |
+| POST | /api/v1/felling/labour-records/{id}/approve | TREES_FELLING.APPROVE | Works | SUBMITTED → APPROVED (locked). BR-07. |
+| POST | /api/v1/felling/labour-records/{id}/return | TREES_FELLING.APPROVE | Works | SUBMITTED → DRAFT with a note (reason). BR-07. |
+| POST | /api/v1/felling/labour-records/{id}/void | TREES_FELLING.UPDATE | Works | DRAFT / SUBMITTED → VOID with a reason (BR-09). |
 | GET | /api/v1/felling/safety-incidents | TREES_FELLING.READ | Works | List felling.safety_incidents (paging, filters, sort, q) |
 | GET | /api/v1/felling/safety-incidents/{id} | TREES_FELLING.READ | Works | Get one row |
 | POST | /api/v1/felling/safety-incidents | TREES_FELLING.CREATE | Works + TODO checks | Create (beforeCreate hook) |
@@ -72,7 +80,31 @@ Call the rule class from your service. Never copy its logic.
 
 ## Rules as built
 
-Labour records and equipment usage have no status of their own; they follow their work order (FR-15).
+Labour records and equipment usage follow an approval workflow (BR-09: never deleted):
+
+```
+DRAFT -> SUBMITTED -> APPROVED (locked)
+SUBMITTED -> DRAFT          returned for correction, with a note
+DRAFT | SUBMITTED -> VOID   with a reason
+```
+
+`submit: true` on create or update sends a draft in the same call. Every record also carries `names` (work order number,
+site, and the people who recorded, last changed, approved or voided it) for the page.
+
+| Where | Check | Error |
+| --- | --- | --- |
+| Equipment create | `equipmentCode` (or the older free-text `equipment`) is required | 400 `VALIDATION_FAILED` |
+| Labour create | A worker: `workerId`, `workerCode` (employee number) or, for a casual worker, `workerName` | 400 `VALIDATION_FAILED` / 422 `UNKNOWN_WORKER` |
+| Labour / equipment create and update | `startTime` + `endTime` give the hours (same day, rounded to 0.25 h; the end after the start). Without them `hours` is required. ABSENT / LEAVE record 0 hours | 400 `VALIDATION_FAILED` (`details.field`) |
+| Labour / equipment update | Only while DRAFT or SUBMITTED | 409 `INVALID_STATUS` |
+| Approve, return | BR-07: not the person who entered the record, nor who last changed its details (`editedBy`) | 403 `SELF_APPROVAL_NOT_ALLOWED` |
+| Return, void | A `reason` is required | 400 `VALIDATION_FAILED` |
+| Incident close | BR-07: not the person who reported it | 403 `SELF_APPROVAL_NOT_ALLOWED` |
+
+Incidents also keep `location`, `peopleInvolved`, `equipmentInvolved` and `immediateAction`, and every response carries the
+`history` (all events with names), the `correctiveAction` (latest REQUIRE_ACTION note) and the `resolution` (latest RESOLVE note).
+The new columns are in `V2026_12_20_0900__fr18_fr19_page_fields.sql`.
+
 
 | Where | Check | Error |
 | --- | --- | --- |
