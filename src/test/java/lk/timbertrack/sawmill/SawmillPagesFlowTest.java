@@ -38,6 +38,12 @@ class SawmillPagesFlowTest extends ApiTestBase {
         call(postJson(FLOOR + "/downtime", Map.of("machineId", machine, "reason", "power-cut", "planned", false,
                 "startAt", "2026-01-01T10:00:00Z", "endAt", "2026-01-01T09:00:00Z"))).andExpect(status().isBadRequest());
 
+        JsonNode usage = body(call(getJson("/api/v1/sawmill/machine-usage/utilisation")).andExpect(status().isOk())
+                .andReturn());
+        assertThat(usage.get("machines").size()).isPositive();
+        call(getJson("/api/v1/sawmill/machine-usage/utilisation?from=2026-02-01&to=2026-01-01"))
+                .andExpect(status().isBadRequest());
+
         Map<String, Object> sheet = Map.of("machineId", machine,
                 "lines", List.of(Map.of("species", species, "grade", "A", "size", "50x150x2000", "pieces", 10,
                         "volumeM3", 1.5)),

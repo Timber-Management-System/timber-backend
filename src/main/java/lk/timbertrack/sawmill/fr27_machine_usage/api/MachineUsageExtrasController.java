@@ -1,6 +1,6 @@
 package lk.timbertrack.sawmill.fr27_machine_usage.api;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import lk.timbertrack.sawmill.fr27_machine_usage.api.dto.Utilisation;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.Map;
@@ -28,8 +28,8 @@ public class MachineUsageExtrasController {
 
     @GetMapping("/sawmill/machine-usage/utilisation")
     @RequirePermission(area = Area.PRODUCTION, action = Action.READ)
-    @Operation(summary = "Run hours, downtime and utilisation % per machine for a date range", description = "Not built yet: returns 501 NOT_IMPLEMENTED until FR-27 is done.")
-    public JsonNode utilisation(@RequestParam Map<String, String> params) {
+    @Operation(summary = "Run hours, downtime and utilisation % per machine for a date range")
+    public Utilisation utilisation(@RequestParam Map<String, String> params) {
         return service.utilisation(params);
     }
 }
