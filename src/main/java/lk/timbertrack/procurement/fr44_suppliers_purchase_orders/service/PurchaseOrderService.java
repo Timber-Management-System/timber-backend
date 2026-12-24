@@ -84,7 +84,7 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
 
     @Override
     protected void beforeCreate(PurchaseOrder e, PurchaseOrderRequest r) {
-        // TODO(FR-44): add business checks for a new row here (see README.md in this folder).
+        checkDates(e);
         if (e.getPoNo() == null) {
             e.setPoNo(references.next("PO"));
         }
@@ -92,7 +92,17 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
 
     @Override
     protected void beforeUpdate(PurchaseOrder e, PurchaseOrderRequest r) {
-        // TODO(FR-44): block changes that the current status does not allow (for example after approval).
+        if (!"DRAFT".equals(e.getStatus())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Only draft purchase orders can be updated.");
+        }
+        checkDates(e);
+    }
+
+    private static void checkDates(PurchaseOrder e) {
+        if (e.getOrderDate() != null && e.getExpectedDate() != null && e.getExpectedDate().isBefore(e.getOrderDate())) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED,
+                    "The expected delivery date cannot be before the order date.");
+        }
     }
 
     /**
@@ -101,7 +111,9 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
      */
     @Transactional
     public PurchaseOrderResponse submit(Long id, ActionRequest body) {
-        // TODO(FR-44): add any extra checks this step needs.
+        if (purchaseOrderLineRepository.findByPoIdOrderByIdAsc(id).isEmpty()) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "Add at least one line before submitting the order.");
+        }
         return transition(id, body, "submit", Set.of("DRAFT"), "PENDING", false, e -> { });
     }
 
