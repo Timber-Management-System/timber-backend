@@ -1,5 +1,7 @@
 package lk.timbertrack.sawmill.fr26_production_output.service;
 
+import lk.timbertrack.core.error.PlatformErrorCode;
+import lk.timbertrack.core.error.ApiException;
 import java.util.List;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
@@ -94,7 +96,7 @@ public class ProductionOutputService extends CrudService<ProductionOutput, Produ
 
     @Override
     protected void beforeUpdate(ProductionOutput e, ProductionOutputRequest r) {
-        // TODO(FR-26): block changes that the current status does not allow (for example after approval).
+        requireNotPosted(e);
     }
 
     /**
@@ -127,8 +129,7 @@ public class ProductionOutputService extends CrudService<ProductionOutput, Produ
     /** Adds one sawmill.production_output_lines row under a production_outputs row. */
     @Transactional
     public ProductionOutputLineResponse addProductionOutputLine(Long id, ProductionOutputLineRequest request) {
-        load(id);
-        // TODO(FR-26): check the parent's status allows new lines and apply any business rule.
+        requireNotPosted(load(id));
         ProductionOutputLine child = new ProductionOutputLine();
         ProductionOutputLineMapper.apply(request, child);
         child.setOutputId(id);
@@ -148,8 +149,7 @@ public class ProductionOutputService extends CrudService<ProductionOutput, Produ
     /** Adds one sawmill.production_wastage row under a production_outputs row. */
     @Transactional
     public ProductionWastageResponse addProductionWastage(Long id, ProductionWastageRequest request) {
-        load(id);
-        // TODO(FR-26): check the parent's status allows new wastage and apply any business rule.
+        requireNotPosted(load(id));
         ProductionWastage child = new ProductionWastage();
         ProductionWastageMapper.apply(request, child);
         child.setOutputId(id);
@@ -157,5 +157,11 @@ public class ProductionOutputService extends CrudService<ProductionOutput, Produ
         ProductionWastageResponse out = ProductionWastageMapper.toResponse(child);
         audit.record("CREATE", "sawmill.production_wastage", child.getId(), null, out);
         return out;
+    }
+
+    private static void requireNotPosted(ProductionOutput output) {
+        if ("POSTED".equals(output.getStatus())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Re-open the output before changing it.");
+        }
     }
 }
