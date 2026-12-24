@@ -103,6 +103,8 @@ class TripPageIntegrationTest extends TransportTestBase {
                 .andExpect(jsonPath("$.totalLogs").value(3))
                 // 0.916 + 0.785 + 0.665
                 .andExpect(jsonPath("$.totalVolumeM3").value(2.366));
+        var pdf = call(getJson("/api/v1/transport/delivery-notes/{no}/pdf", noteNo)).andExpect(status().isOk()).andReturn();
+        assertThat(new String(pdf.getResponse().getContentAsByteArray(), 0, 4)).isEqualTo("%PDF");
         call(getJson("/api/v1/transport/delivery-notes?q={q}", noteNo)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].noteNo").value(noteNo));
