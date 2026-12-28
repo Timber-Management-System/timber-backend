@@ -7,6 +7,7 @@ public record InventoryAgeingRow(
         long id,
         String itemCode,
         String itemType,
+        String species,
         String grade,
         String size,
         String batchNo,

@@ -23,7 +23,7 @@ public class InventoryAgeingService {
 
     // Fixed SQL text only. Values from the request are always "?" parameters, never glued into the string.
     private static final String INNER = """
-            SELECT s.id, s.item_code, s.item_type, s.grade, s.size, s.batch_no,
+            SELECT s.id, s.item_code, s.item_type, sp.common_name AS species, s.grade, s.size, s.batch_no,
                    s.location_id, l.code AS location_code, l.name AS location_name,
                    s.on_hand_m3, s.reserved_m3, s.status,
                    (CURRENT_DATE - (s.created_at AT TIME ZONE 'UTC')::date) AS age_days,
@@ -33,6 +33,7 @@ public class InventoryAgeingService {
                         ELSE '90+' END AS bucket
             FROM inventory.stock_items s
             LEFT JOIN inventory.locations l ON l.id = s.location_id
+            LEFT JOIN admin.species sp ON sp.id = s.species_id
             WHERE s.on_hand_m3 > 0
               AND (CAST(? AS bigint) IS NULL OR s.location_id = ?)
               AND (CAST(? AS text) IS NULL OR s.status = ?)
@@ -72,7 +73,7 @@ public class InventoryAgeingService {
                 locationId, locationId, status, status, bucket, bucket);
 
         List<InventoryAgeingRow> rows = jdbc.query("""
-                SELECT r.id, r.item_code, r.item_type, r.grade, r.size, r.batch_no,
+                SELECT r.id, r.item_code, r.item_type, r.species, r.grade, r.size, r.batch_no,
                        r.location_id, r.location_code, r.location_name,
                        r.on_hand_m3, r.reserved_m3, r.status, r.age_days, r.bucket
                 """ + FROM_FILTERED + orderBy + " LIMIT ? OFFSET ?",
@@ -80,6 +81,7 @@ public class InventoryAgeingService {
                         rs.getLong("id"),
                         rs.getString("item_code"),
                         rs.getString("item_type"),
+                        rs.getString("species"),
                         rs.getString("grade"),
                         rs.getString("size"),
                         rs.getString("batch_no"),
