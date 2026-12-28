@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lk.timbertrack.admin.fr57_master_data.service.ProtectedAttemptLog;
 import lk.timbertrack.admin.fr58_backup_config.service.SettingsService;
 import lk.timbertrack.businessrules.br10_entry_deadline.EntryDeadlineRule;
 import lk.timbertrack.businessrules.br13_volume_method.VolumeCalculator;
@@ -94,9 +95,11 @@ public class FelledTreeRecordService {
     private final WorkOrderService workOrders;
     private final SettingsService settings;
     private final ObjectMapper json;
+    private final ProtectedAttemptLog attempts;
 
     public FelledTreeRecordService(NamedParameterJdbcTemplate jdbc, AuditService audit, ReferenceGenerator references,
-            QuotaService quota, WorkOrderService workOrders, SettingsService settings, ObjectMapper json) {
+            QuotaService quota, WorkOrderService workOrders, SettingsService settings, ObjectMapper json, ProtectedAttemptLog attempts) {
+        this.attempts = attempts;
         this.jdbc = jdbc;
         this.audit = audit;
         this.references = references;
@@ -162,6 +165,7 @@ public class FelledTreeRecordService {
         Long me = CurrentUser.idOrNull();
         TreeRow tree = lockTree(in.treeRecordId());
         if ("PROTECTED".equals(tree.status()) || tree.protectedTree()) {
+            attempts.recordTree(tree.id(), ProtectedAttemptLog.Source.FELLED_TREE);
             throw new ApiException(FelledTreeErrorCode.TREE_PROTECTED, "Tree " + tree.tag() + " is a protected species and can't be felled (BR-02)",
                     Map.of("field", "treeRecordId"));
         }

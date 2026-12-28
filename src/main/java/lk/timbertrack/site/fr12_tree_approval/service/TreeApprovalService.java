@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import lk.timbertrack.admin.fr57_master_data.service.ProtectedAttemptLog;
 import lk.timbertrack.businessrules.BusinessRuleViolation;
 import lk.timbertrack.businessrules.br01_permit_quota.PermitQuotaRule;
 import lk.timbertrack.businessrules.br02_protected_species.ProtectedSpeciesRule;
@@ -102,9 +103,11 @@ public class TreeApprovalService {
     private final TreeSurveyService trees;
     private final FellingPermitService permits;
     private final TransactionTemplate eachOnItsOwn;
+    private final ProtectedAttemptLog attempts;
 
     public TreeApprovalService(NamedParameterJdbcTemplate jdbc, TreeSurveyService trees, FellingPermitService permits,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, ProtectedAttemptLog attempts) {
+        this.attempts = attempts;
         this.jdbc = jdbc;
         this.trees = trees;
         this.permits = permits;
@@ -172,6 +175,9 @@ public class TreeApprovalService {
         String approvalRef = in == null ? null : blankToNull(in.approvalRef());
         List<String> failed = failedChecks(r, approvalRef);
         if (!failed.isEmpty()) {
+            if (failed.contains("notProtected")) {
+                attempts.recordTree(treeId, ProtectedAttemptLog.Source.TREE_APPROVAL);
+            }
             throw new ApiException(TreeApprovalErrorCode.APPROVAL_CHECKS_FAILED,
                     "Tree " + r.tag() + " can't be approved: " + String.join(", ", failed), Map.of("failed", failed));
         }

@@ -9,7 +9,13 @@ public enum MasterDataErrorCode implements ErrorCode {
     /** A species with open permits or stock on hand cannot be deactivated. */
     SPECIES_IN_USE(409),
     /** A new tax rate starts after the approved one it replaces: past rates are never rewritten. */
-    TAX_RATE_DATE(422);
+    TAX_RATE_DATE(422),
+    /** BR-07: one change of the grade rules waits for approval at a time. */
+    APPROVAL_PENDING(409),
+    /** The grade rules list every active sawn timber grade once. */
+    GRADE_RULES(422),
+    /** BR-02: protection set on the legal register is removed there, not from the species form. */
+    PROTECTED_BY_REGISTER(409);
 
     private final int httpStatus;
 

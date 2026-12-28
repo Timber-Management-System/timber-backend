@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lk.timbertrack.admin.fr56_notifications.service.NotificationService;
+import lk.timbertrack.admin.fr57_master_data.service.ProtectedAttemptLog;
 import lk.timbertrack.businessrules.BusinessRuleCode;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.error.ApiException;
@@ -78,10 +79,12 @@ public class FieldCaptureService {
     private final NotificationService notifications;
     private final AuditService audit;
     private final TransactionTemplate eachOnItsOwn;
+    private final ProtectedAttemptLog attempts;
 
     public FieldCaptureService(NamedParameterJdbcTemplate jdbc, ObjectMapper json, TreeSurveyService trees, FelledTreeService felledTrees,
             TimberLogService logs, QuotaService quota, NotificationService notifications, AuditService audit,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, ProtectedAttemptLog attempts) {
+        this.attempts = attempts;
         this.jdbc = jdbc;
         this.json = json;
         this.trees = trees;
@@ -184,6 +187,7 @@ public class FieldCaptureService {
                         + " is not on the server yet. A tree surveyed offline must be synced and approved before it is felled",
                         Map.of("field", "treeId")));
         if ("PROTECTED".equals(tree.status())) {
+            attempts.recordTree(tree.id(), ProtectedAttemptLog.Source.OFFLINE_CAPTURE);
             throw new ApiException(BusinessRuleCode.PROTECTED_SPECIES_BLOCKED, "Tree " + treeTag + " is a protected species and can't be felled");
         }
         if (!FELLABLE.contains(tree.status())) {
