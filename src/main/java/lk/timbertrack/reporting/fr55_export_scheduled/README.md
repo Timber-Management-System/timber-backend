@@ -20,6 +20,7 @@
 | POST | /api/v1/reports/schedules/{id}/resume | REPORTS.UPDATE | Resume; the next run is set from now. |
 | POST | /api/v1/reports/schedules/{id}/run | REPORTS.UPDATE | Run now or retry: render, e-mail, log. Returns the run. |
 | GET | /api/v1/reports/runs | REPORTS.READ | The delivery log, newest first, at most 200 (the frontend's `ExportRun[]`). |
+| POST | /api/v1/reports/runs/downloads | REPORTS.READ | Log a report downloaded in the browser ("Export now"): `{ reportId, format: PDF or CSV, rows, sizeBytes }`. 201 the entry; no file is kept. 422 `INVALID_REPORT`. |
 | GET | /api/v1/reports/runs/{id}/file | REPORTS.READ | Download the file a run produced. |
 | POST | /api/v1/reports/runs/{id}/share | REPORTS.UPDATE | A time-limited link to a delivered run's file: `{ days }` 1-30, default 7. 201 `{ id, token, path, expiresAt }`. |
 | GET | /api/v1/reports/shared/{token} | signed in | Open a share link: the file. 404 unknown, 410 `LINK_EXPIRED` once expired or revoked. |

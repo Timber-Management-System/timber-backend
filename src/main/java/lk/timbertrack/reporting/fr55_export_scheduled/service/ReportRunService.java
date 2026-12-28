@@ -13,11 +13,13 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lk.timbertrack.core.audit.AuditService;
+import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.error.NotFoundException;
 import lk.timbertrack.core.security.CurrentUser;
 import lk.timbertrack.core.time.CompanyClock;
 import lk.timbertrack.reporting.common.service.ReportExport;
 import lk.timbertrack.reporting.common.service.ReportRenderer;
+import lk.timbertrack.reporting.fr55_export_scheduled.api.dto.DownloadInput;
 import lk.timbertrack.reporting.fr55_export_scheduled.api.dto.RunView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -105,6 +107,24 @@ public class ReportRunService {
         RunView view = get(run);
         audit.record("RUN", TABLE, run, null, Map.of("scheduleId", scheduleId, "status", view.status()));
         return view;
+    }
+
+    /** "Export now": notes a file the browser built itself. No file is kept and nothing is e-mailed. */
+    @Transactional
+    public RunView recordDownload(DownloadInput in) {
+        if (!ScheduleService.REPORTS.contains(in.reportId())) {
+            throw new ApiException(ExportErrorCode.INVALID_REPORT, "Not a report in the catalog: " + in.reportId());
+        }
+        long user = CurrentUser.requireId();
+        Long run = jdbc.queryForObject("""
+                INSERT INTO reporting.report_runs (report_code, format, recipients, status, row_count, size_bytes, requested_by,
+                       started_at, finished_at, created_by, updated_by)
+                VALUES (:report, :format, '', 'DELIVERED', :rows, :size, :user, now(), now(), :user, :user)
+                RETURNING id
+                """, new MapSqlParameterSource("report", in.reportId()).addValue("format", in.format())
+                .addValue("rows", in.rows()).addValue("size", in.sizeBytes()).addValue("user", user), Long.class);
+        audit.record("EXPORT", TABLE, run, null, Map.of("reportId", in.reportId(), "format", in.format(), "rows", in.rows()));
+        return get(run);
     }
 
     /** The job: runs every due schedule, then retries scheduled runs that failed (at most 3 attempts). */

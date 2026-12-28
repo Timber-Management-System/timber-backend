@@ -137,6 +137,25 @@ class ExportScheduledIntegrationTest extends ApiTestBase {
     }
 
     @Test
+    void logsADownloadInTheDeliveryLog() throws Exception {
+        signInAs("MANAGEMENT");
+        Map<String, Object> download = Map.of("reportId", "expiry", "format", "PDF", "rows", 3, "sizeBytes", 2500);
+        JsonNode run = body(call(postJson(BASE + "/runs/downloads", download)).andExpect(status().isCreated()));
+        assertThat(run.get("status").asText()).isEqualTo("DELIVERED");
+        assertThat(run.has("scheduleId")).isFalse();
+        assertThat(run.get("rows").asInt()).isEqualTo(3);
+        assertThat(run.get("sizeKb").asInt()).isEqualTo(2);
+        assertThat(run.get("by").asText()).startsWith("Test ");
+        assertThat(body(call(getJson(BASE + "/runs")).andExpect(status().isOk())).findValuesAsText("id")).contains(run.get("id").asText());
+        call(get(BASE + "/runs/{id}/file", run.get("id").asText())).andExpect(status().isNotFound());
+
+        call(postJson(BASE + "/runs/downloads", Map.of("reportId", "nothing", "format", "PDF", "rows", 0, "sizeBytes", 0)))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("INVALID_REPORT"));
+        call(postJson(BASE + "/runs/downloads", Map.of("reportId", "expiry", "format", "XLSX", "rows", 0, "sizeBytes", 0)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void checksSchedulesAndPermissions() throws Exception {
         signInAs("MANAGEMENT");
         Map<String, Object> s = schedule("expiry");
