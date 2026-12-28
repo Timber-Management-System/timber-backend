@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import lk.timbertrack.admin.fr56_notifications.service.NotificationService;
+import lk.timbertrack.admin.fr57_master_data.service.ProtectedAttemptLog;
 import lk.timbertrack.admin.fr57_master_data.service.SpeciesService;
 import lk.timbertrack.admin.fr57_master_data.service.SpeciesService.SpeciesRef;
 import lk.timbertrack.admin.fr57_master_data.service.VolumeSettingService;
@@ -87,13 +88,16 @@ public class FellingPermitService {
     private final AuditService audit;
     private final CompanyLicenceService licences;
     private final SpeciesService species;
+    private final ProtectedAttemptLog attempts;
     private final VolumeSettingService volumeSettings;
     private final SettingsService settings;
     private final NotificationService notifications;
     private final ObjectMapper objectMapper;
 
     public FellingPermitService(NamedParameterJdbcTemplate jdbc, AuditService audit, CompanyLicenceService licences, SpeciesService species,
-            VolumeSettingService volumeSettings, SettingsService settings, NotificationService notifications, ObjectMapper objectMapper) {
+            VolumeSettingService volumeSettings, SettingsService settings, NotificationService notifications, ObjectMapper objectMapper,
+            ProtectedAttemptLog attempts) {
+        this.attempts = attempts;
         this.jdbc = jdbc;
         this.audit = audit;
         this.licences = licences;
@@ -481,6 +485,7 @@ public class FellingPermitService {
             SpeciesRef ref = species.find(name.trim()).filter(SpeciesRef::active)
                     .orElseThrow(() -> invalid("species", "Species " + name.trim() + " is not an active species"));
             if (ref.protectedSpecies()) {
+                attempts.record(ref.id(), ProtectedAttemptLog.Source.FELLING_PERMIT, in.site());
                 throw new ApiException(PermitErrorCode.SPECIES_PROTECTED, ref.name() + " is a protected species and can't be on a felling permit");
             }
             if (picked.stream().noneMatch(s -> s.id().equals(ref.id()))) {

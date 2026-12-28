@@ -134,6 +134,10 @@ public class SpeciesService {
             throw new ApiException(PlatformErrorCode.VERSION_CONFLICT, "This species was changed by someone else (you have version "
                     + in.version() + ", the current version is " + before.version() + "). Reload it and try again.");
         }
+        if (!in.protectedSpecies() && onRegisterAsProtected(before.id())) {
+            throw new ApiException(MasterDataErrorCode.PROTECTED_BY_REGISTER, before.nameEn()
+                    + " is on the protected species register. Change its status there first.", Map.of("field", "protectedSpecies"));
+        }
         jdbc.update("""
                 UPDATE admin.species
                    SET scientific_name = :scientific, common_name = :nameEn, name_si = :nameSi, name_ta = :nameTa,
@@ -184,6 +188,12 @@ public class SpeciesService {
         change.put("reason", reason);
         audit.record(active ? "REACTIVATE" : "DEACTIVATE", "admin.species", after.id(), java.util.Map.of("active", !active), change);
         return after;
+    }
+
+    private boolean onRegisterAsProtected(Long speciesId) {
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM site.protected_species WHERE species_id = :id AND status = 'PROTECTED'",
+                new MapSqlParameterSource("id", speciesId), Integer.class);
+        return n != null && n > 0;
     }
 
     // ---- for other modules -------------------------------------------------------------------------------------

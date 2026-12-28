@@ -94,6 +94,9 @@ class FellingPermitIntegrationTest extends ApiTestBase {
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("LICENCE_ENDS_BEFORE_PERMIT"));
         call(putJson(BASE + "/{id}", permit(no, List.of(teak, ebony), 100, today.plusMonths(3), false), id))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("SPECIES_PROTECTED"));
+        // BR-02: the refusal is kept, although the request itself was rolled back.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM site.protected_attempts a JOIN admin.species s ON s.id = a.species_id "
+                + "WHERE s.common_name = ? AND a.source = 'FELLING_PERMIT'", Integer.class, ebony)).isEqualTo(1);
 
         Map<String, Object> send = permit(no, List.of(teak, hora), 100, today.plusMonths(3), false);
         send.put("speciesQuotas", List.of(Map.of("species", teak, "quotaM3", 60), Map.of("species", hora, "quotaM3", 30)));
