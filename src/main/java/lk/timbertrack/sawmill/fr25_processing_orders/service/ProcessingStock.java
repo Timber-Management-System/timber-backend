@@ -56,8 +56,9 @@ public class ProcessingStock {
         Long user = CurrentUser.idOrNull();
         jdbc.update("""
                 UPDATE inventory.stock_items SET on_hand_m3 = on_hand_m3 - ?, reserved_m3 = reserved_m3 - ?,
+                       on_hand_qty = CASE WHEN on_hand_m3 - ? <= 0 THEN 0 ELSE on_hand_qty END,
                        status = 'PROCESSING', version = version + 1, updated_at = now(), updated_by = ? WHERE id = ?
-                """, volume, volume, user, item.id());
+                """, volume, volume, volume, user, item.id());
         jdbc.update("""
                 INSERT INTO inventory.stock_movements (movement_no, item_id, type, from_location_id, quantity_m3, direction,
                        reason, reference_type, reference_id, status, posted_at, posted_by, created_by, updated_by)

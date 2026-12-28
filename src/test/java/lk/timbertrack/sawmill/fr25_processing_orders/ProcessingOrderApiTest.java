@@ -172,6 +172,9 @@ class ProcessingOrderApiTest {
         JsonNode started = json(postJson(path + "/start", admin, action(released.get("version").asLong()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("IN_PROGRESS")).andReturn());
         assertStock(fixture, "0.000", "0.000");
+        // The log has gone to the saw, so it is no longer counted as a piece in the yard.
+        assertEquals(0, jdbc.queryForObject("SELECT on_hand_qty FROM inventory.stock_items WHERE id = ?",
+                Integer.class, fixture.stockId()));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM inventory.stock_movements WHERE type = 'ISSUE' AND reference_id = ?",
                 Integer.class, id));
         postJson(path + "/complete", admin, action(started.get("version").asLong())).andExpect(status().isConflict());
