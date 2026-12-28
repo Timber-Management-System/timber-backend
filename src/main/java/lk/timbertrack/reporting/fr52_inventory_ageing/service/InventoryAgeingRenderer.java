@@ -49,7 +49,7 @@ public class InventoryAgeingRenderer implements ReportRenderer {
     }
 
     private static List<String> row(InventoryAgeingRow item) {
-        return List.of(item.itemCode(), item.itemType(), Objects.toString(item.species(), ""), Objects.toString(item.grade(), ""),
+        return List.of(item.itemCode(), Objects.toString(item.itemType(), ""), Objects.toString(item.species(), ""), Objects.toString(item.grade(), ""),
                 Objects.toString(item.size(), ""), Objects.toString(item.locationName(), ""), item.onHandM3().toPlainString(),
                 String.valueOf(item.ageDays()), item.bucket());
     }

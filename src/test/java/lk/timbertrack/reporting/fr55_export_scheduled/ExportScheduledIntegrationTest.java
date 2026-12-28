@@ -138,6 +138,7 @@ class ExportScheduledIntegrationTest extends ApiTestBase {
     @Test
     void producesEveryReportInTheCatalogAndKeepsMarginsPrivate() throws Exception {
         signInAs("ADMIN");
+        insertRowsWithEmptyColumns();
         String margins = null;
         for (String report : ScheduleService.REPORTS) {
             Map<String, Object> body = schedule(report);
@@ -155,6 +156,18 @@ class ExportScheduledIntegrationTest extends ApiTestBase {
         signInAs("COMPLIANCE");
         call(postJson(BASE + "/schedules", schedule("profitability"))).andExpect(status().isForbidden());
         call(get(BASE + "/runs/{id}/file", margins)).andExpect(status().isForbidden());
+    }
+
+    /** Stock with no type and a voided draft invoice with no dates, quantity or price are valid rows. */
+    private void insertRowsWithEmptyColumns() {
+        jdbc.update("INSERT INTO inventory.stock_items (item_code, on_hand_m3) VALUES (?, 0.5)", "NOTYPE-" + tag);
+        Long customer = jdbc.queryForObject("INSERT INTO sales.customers (customer_code) VALUES (?) RETURNING id", Long.class,
+                "CUS-" + tag);
+        Long invoice = jdbc.queryForObject("""
+                INSERT INTO sales.invoices (invoice_no, customer_id, status, void_reason)
+                VALUES (?, ?, 'VOID', 'Raised by mistake') RETURNING id
+                """, Long.class, "VOID-" + tag, customer);
+        jdbc.update("INSERT INTO sales.invoice_lines (invoice_id) VALUES (?)", invoice);
     }
 
     @Test

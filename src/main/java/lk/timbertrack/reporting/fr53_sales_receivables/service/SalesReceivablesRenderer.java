@@ -46,7 +46,7 @@ public class SalesReceivablesRenderer implements ReportRenderer {
                 .collect(Collectors.toMap(SalesLedgerView.Customer::code, c -> Objects.toString(c.name(), c.code())));
         List<List<String>> rows = ledger.invoices().stream()
                 .filter(i -> !"DRAFT".equals(i.status()))
-                .filter(i -> snapshot || !(i.issueDate().isBefore(from) || i.issueDate().isAfter(to)))
+                .filter(i -> snapshot || (i.issueDate() != null && !i.issueDate().isBefore(from) && !i.issueDate().isAfter(to)))
                 .map(i -> row(i, ledger, names.getOrDefault(i.customerCode(), i.customerCode()), today))
                 .toList();
         ReportTable table = new ReportTable("Invoices",
@@ -60,7 +60,7 @@ public class SalesReceivablesRenderer implements ReportRenderer {
     /** The same sums as the frontend's invoiceTotals, invoicePaid and invoiceBalance. */
     private static List<String> row(SalesLedgerView.Invoice invoice, SalesLedgerView ledger, String customer, LocalDate today) {
         BigDecimal subtotal = money(invoice.lines().stream()
-                .map(l -> l.quantityM3().multiply(l.unitPrice()))
+                .map(l -> orZero(l.quantityM3()).multiply(orZero(l.unitPrice())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add));
         BigDecimal total = subtotal.add(money(subtotal.multiply(invoice.taxRate()).divide(HUNDRED)));
         BigDecimal paid = money(ledger.payments().stream()
@@ -77,10 +77,15 @@ public class SalesReceivablesRenderer implements ReportRenderer {
         BigDecimal balance = issued ? money(total.subtract(paid).subtract(credited).max(BigDecimal.ZERO)) : money(BigDecimal.ZERO);
         String status = !issued ? invoice.status()
                 : balance.signum() <= 0 ? "PAID"
-                : invoice.dueDate().isBefore(today) ? "OVERDUE"
+                : invoice.dueDate() != null && invoice.dueDate().isBefore(today) ? "OVERDUE"
                 : balance.compareTo(total) < 0 ? "PART_PAID" : "UNPAID";
-        return List.of(invoice.number(), invoice.customerCode(), customer, invoice.issueDate().toString(), invoice.dueDate().toString(),
+        return List.of(invoice.number(), invoice.customerCode(), customer, Objects.toString(invoice.issueDate(), ""),
+                Objects.toString(invoice.dueDate(), ""),
                 total.toPlainString(), paid.toPlainString(), balance.toPlainString(), status);
+    }
+
+    private static BigDecimal orZero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     private static BigDecimal money(BigDecimal value) {
