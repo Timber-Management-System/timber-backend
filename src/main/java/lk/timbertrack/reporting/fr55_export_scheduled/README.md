@@ -54,7 +54,8 @@ Create, change, pause and resume are audited. `nextRunAt` is the first run on or
 | `MAIL_FAILED` | Any other mail error, or no mail server configured. |
 
 Renderers today:
-- `permit-utilization` (FR-50), `felling-production` (FR-51) and `traceability-audit` (FR-54), on their branches;
+- `inventory-ageing` (FR-52), `sales-receivables` (FR-53) and `profitability` (FR-49);
+- `permit-utilization` (FR-50), `felling-production` (FR-51) and `traceability-audit` (FR-54);
 - `expiry` (FR-07 documents, `service/ExpiryReportRenderer.java`).
 
 A report FR adds one by implementing `reporting/common/service/ReportRenderer` as a Spring bean. Until then its runs end NOT_AVAILABLE.

@@ -173,6 +173,7 @@ public class ScheduleService {
         if (!REPORTS.contains(report)) {
             throw new ApiException(ExportErrorCode.INVALID_REPORT, "Not a report in the catalog: " + report);
         }
+        ReportRunService.requireAccess(report);
         String format = upper(in.format());
         String coverage = upper(in.coverage() == null ? "SNAPSHOT" : in.coverage());
         if (!FORMATS.contains(format) || !COVERAGES.contains(coverage)) {

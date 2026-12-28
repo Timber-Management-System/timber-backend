@@ -17,6 +17,7 @@ import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.error.NotFoundException;
 import lk.timbertrack.core.security.CurrentUser;
 import lk.timbertrack.core.time.CompanyClock;
+import lk.timbertrack.finance.fr49_profitability.service.ProfitAccess;
 import lk.timbertrack.reporting.common.service.ReportExport;
 import lk.timbertrack.reporting.common.service.ReportRenderer;
 import lk.timbertrack.reporting.fr55_export_scheduled.api.dto.DownloadInput;
@@ -103,6 +104,7 @@ public class ReportRunService {
     @Transactional
     public RunView runNow(long scheduleId) {
         long run = start(schedules.load(scheduleId), CurrentUser.requireId());
+        requireAccess(get(run).reportId());
         attempt(run);
         RunView view = get(run);
         audit.record("RUN", TABLE, run, null, Map.of("scheduleId", scheduleId, "status", view.status()));
@@ -242,6 +244,13 @@ public class ReportRunService {
                 new MapSqlParameterSource("status", status).addValue("error", error).addValue("id", id));
     }
 
+    /** Margins are confidential: a profitability report is only for those who may see the screen (FR-49). */
+    static void requireAccess(String reportId) {
+        if ("profitability".equals(reportId)) {
+            ProfitAccess.requireReader();
+        }
+    }
+
     /** The run's file: name, type and bytes. 404 until a file was produced. */
     @Transactional(readOnly = true)
     public ReportRenderer.Rendered file(long id) {
@@ -253,6 +262,7 @@ public class ReportRunService {
         if (rows.isEmpty()) {
             throw new NotFoundException("report file for run", id);
         }
+        requireAccess(get(id).reportId());
         return rows.get(0);
     }
 

@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import lk.timbertrack.reporting.fr55_export_scheduled.service.ReportRunService;
+import lk.timbertrack.reporting.fr55_export_scheduled.service.ScheduleService;
 import lk.timbertrack.support.ApiTestBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -99,12 +100,10 @@ class ExportScheduledIntegrationTest extends ApiTestBase {
         assertThat(failed.get("error").asText()).isEqualTo("MAILBOX_FULL");
         call(postJson(BASE + "/runs/{id}/share", Map.of(), failed.get("id").asText())).andExpect(status().isConflict());
 
-        // A report the server cannot produce yet.
+        // A second schedule to pause.
         Map<String, Object> ageing = schedule("inventory-ageing");
         ageing.put("name", "Ageing " + tag);
         String ageingId = body(call(postJson(BASE + "/schedules", ageing)).andExpect(status().isCreated())).get("id").asText();
-        JsonNode na = body(call(postJson(BASE + "/schedules/{id}/run", Map.of(), ageingId)).andExpect(status().isOk()));
-        assertThat(na.get("error").asText()).isEqualTo("NOT_AVAILABLE");
 
         // Pause and resume.
         JsonNode paused = body(call(postJson(BASE + "/schedules/{id}/pause", Map.of(), ageingId)).andExpect(status().isOk()));
@@ -134,6 +133,28 @@ class ExportScheduledIntegrationTest extends ApiTestBase {
         Map<String, Object> retried = jdbc.queryForMap("SELECT status, attempts FROM reporting.report_runs WHERE id = ?", retry);
         assertThat(retried.get("status")).isEqualTo("DELIVERED");
         assertThat(((Number) retried.get("attempts")).intValue()).isEqualTo(2);
+    }
+
+    @Test
+    void producesEveryReportInTheCatalogAndKeepsMarginsPrivate() throws Exception {
+        signInAs("ADMIN");
+        String margins = null;
+        for (String report : ScheduleService.REPORTS) {
+            Map<String, Object> body = schedule(report);
+            body.put("name", report + " " + tag);
+            String id = body(call(postJson(BASE + "/schedules", body)).andExpect(status().isCreated())).get("id").asText();
+            JsonNode run = body(call(postJson(BASE + "/schedules/{id}/run", Map.of(), id)).andExpect(status().isOk()));
+            assertThat(run.get("status").asText()).as(report).isEqualTo("DELIVERED");
+            call(get(BASE + "/runs/{id}/file", run.get("id").asText())).andExpect(status().isOk());
+            call(postJson(BASE + "/schedules/{id}/pause", Map.of(), id)).andExpect(status().isOk());
+            if ("profitability".equals(report)) {
+                margins = run.get("id").asText();
+            }
+        }
+        // COMPLIANCE may create schedules but must not see margins.
+        signInAs("COMPLIANCE");
+        call(postJson(BASE + "/schedules", schedule("profitability"))).andExpect(status().isForbidden());
+        call(get(BASE + "/runs/{id}/file", margins)).andExpect(status().isForbidden());
     }
 
     @Test
