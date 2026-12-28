@@ -13,11 +13,14 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lk.timbertrack.core.audit.AuditService;
+import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.error.NotFoundException;
 import lk.timbertrack.core.security.CurrentUser;
 import lk.timbertrack.core.time.CompanyClock;
+import lk.timbertrack.finance.fr49_profitability.service.ProfitAccess;
 import lk.timbertrack.reporting.common.service.ReportExport;
 import lk.timbertrack.reporting.common.service.ReportRenderer;
+import lk.timbertrack.reporting.fr55_export_scheduled.api.dto.DownloadInput;
 import lk.timbertrack.reporting.fr55_export_scheduled.api.dto.RunView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -101,10 +104,29 @@ public class ReportRunService {
     @Transactional
     public RunView runNow(long scheduleId) {
         long run = start(schedules.load(scheduleId), CurrentUser.requireId());
+        requireAccess(get(run).reportId());
         attempt(run);
         RunView view = get(run);
         audit.record("RUN", TABLE, run, null, Map.of("scheduleId", scheduleId, "status", view.status()));
         return view;
+    }
+
+    /** "Export now": notes a file the browser built itself. No file is kept and nothing is e-mailed. */
+    @Transactional
+    public RunView recordDownload(DownloadInput in) {
+        if (!ScheduleService.REPORTS.contains(in.reportId())) {
+            throw new ApiException(ExportErrorCode.INVALID_REPORT, "Not a report in the catalog: " + in.reportId());
+        }
+        long user = CurrentUser.requireId();
+        Long run = jdbc.queryForObject("""
+                INSERT INTO reporting.report_runs (report_code, format, recipients, status, row_count, size_bytes, requested_by,
+                       started_at, finished_at, created_by, updated_by)
+                VALUES (:report, :format, '', 'DELIVERED', :rows, :size, :user, now(), now(), :user, :user)
+                RETURNING id
+                """, new MapSqlParameterSource("report", in.reportId()).addValue("format", in.format())
+                .addValue("rows", in.rows()).addValue("size", in.sizeBytes()).addValue("user", user), Long.class);
+        audit.record("EXPORT", TABLE, run, null, Map.of("reportId", in.reportId(), "format", in.format(), "rows", in.rows()));
+        return get(run);
     }
 
     /** The job: runs every due schedule, then retries scheduled runs that failed (at most 3 attempts). */
@@ -222,6 +244,13 @@ public class ReportRunService {
                 new MapSqlParameterSource("status", status).addValue("error", error).addValue("id", id));
     }
 
+    /** Margins are confidential: a profitability report is only for those who may see the screen (FR-49). */
+    static void requireAccess(String reportId) {
+        if ("profitability".equals(reportId)) {
+            ProfitAccess.requireReader();
+        }
+    }
+
     /** The run's file: name, type and bytes. 404 until a file was produced. */
     @Transactional(readOnly = true)
     public ReportRenderer.Rendered file(long id) {
@@ -233,6 +262,7 @@ public class ReportRunService {
         if (rows.isEmpty()) {
             throw new NotFoundException("report file for run", id);
         }
+        requireAccess(get(id).reportId());
         return rows.get(0);
     }
 

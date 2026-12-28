@@ -2,12 +2,14 @@ package lk.timbertrack.reporting.fr55_export_scheduled.api;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import java.util.List;
 import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
 import lk.timbertrack.core.security.RequirePermission;
 import lk.timbertrack.core.web.ApiPaths;
 import lk.timbertrack.reporting.common.service.ReportRenderer;
+import lk.timbertrack.reporting.fr55_export_scheduled.api.dto.DownloadInput;
 import lk.timbertrack.reporting.fr55_export_scheduled.api.dto.RunView;
 import lk.timbertrack.reporting.fr55_export_scheduled.api.dto.ScheduleInput;
 import lk.timbertrack.reporting.fr55_export_scheduled.api.dto.ScheduleView;
@@ -96,6 +98,15 @@ public class ExportController {
     @Operation(summary = "The delivery log, newest first (at most 200)")
     public List<RunView> runs() {
         return runs.list();
+    }
+
+    @PostMapping("/runs/downloads")
+    @ResponseStatus(HttpStatus.CREATED)
+    @RequirePermission(area = Area.REPORTS, action = Action.READ)
+    @Operation(summary = "Log a report downloaded in the browser",
+            description = "Adds a DELIVERED entry with no file to the delivery log. 422 INVALID_REPORT.")
+    public RunView downloaded(@Valid @RequestBody DownloadInput in) {
+        return runs.recordDownload(in);
     }
 
     @GetMapping("/runs/{id}/file")

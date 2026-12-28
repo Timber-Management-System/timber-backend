@@ -37,6 +37,13 @@ class ReceiptVolumeTest {
     }
 
     @Test
+    void keepsTheRegisteredVolumeOfALogTaggedByItsMiddleDiameter() {
+        TimberLogResponse log = log(null, new BigDecimal("163.4"), null, new BigDecimal("0.849"));
+        assertEquals(new BigDecimal("0.849"), ReceiptVolume.calculate(log, settings(Formula.SMALIAN)));
+        assertEquals(new BigDecimal("0.849"), ReceiptVolume.calculate(log, settings(Formula.NEWTON)));
+    }
+
+    @Test
     void rejectsInconsistentRegisteredVolume() {
         TimberLogResponse log = log(new BigDecimal("40.0"), null, new BigDecimal("60.0"), new BigDecimal("0.800"));
         assertThrows(ApiException.class, () -> ReceiptVolume.calculate(log, settings(Formula.SMALIAN)));

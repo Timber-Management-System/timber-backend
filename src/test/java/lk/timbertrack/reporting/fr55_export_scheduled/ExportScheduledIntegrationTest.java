@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import lk.timbertrack.reporting.fr55_export_scheduled.service.ReportRunService;
+import lk.timbertrack.reporting.fr55_export_scheduled.service.ScheduleService;
 import lk.timbertrack.support.ApiTestBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -99,12 +100,10 @@ class ExportScheduledIntegrationTest extends ApiTestBase {
         assertThat(failed.get("error").asText()).isEqualTo("MAILBOX_FULL");
         call(postJson(BASE + "/runs/{id}/share", Map.of(), failed.get("id").asText())).andExpect(status().isConflict());
 
-        // A report the server cannot produce yet.
+        // A second schedule to pause.
         Map<String, Object> ageing = schedule("inventory-ageing");
         ageing.put("name", "Ageing " + tag);
         String ageingId = body(call(postJson(BASE + "/schedules", ageing)).andExpect(status().isCreated())).get("id").asText();
-        JsonNode na = body(call(postJson(BASE + "/schedules/{id}/run", Map.of(), ageingId)).andExpect(status().isOk()));
-        assertThat(na.get("error").asText()).isEqualTo("NOT_AVAILABLE");
 
         // Pause and resume.
         JsonNode paused = body(call(postJson(BASE + "/schedules/{id}/pause", Map.of(), ageingId)).andExpect(status().isOk()));
@@ -134,6 +133,60 @@ class ExportScheduledIntegrationTest extends ApiTestBase {
         Map<String, Object> retried = jdbc.queryForMap("SELECT status, attempts FROM reporting.report_runs WHERE id = ?", retry);
         assertThat(retried.get("status")).isEqualTo("DELIVERED");
         assertThat(((Number) retried.get("attempts")).intValue()).isEqualTo(2);
+    }
+
+    @Test
+    void producesEveryReportInTheCatalogAndKeepsMarginsPrivate() throws Exception {
+        signInAs("ADMIN");
+        insertRowsWithEmptyColumns();
+        String margins = null;
+        for (String report : ScheduleService.REPORTS) {
+            Map<String, Object> body = schedule(report);
+            body.put("name", report + " " + tag);
+            String id = body(call(postJson(BASE + "/schedules", body)).andExpect(status().isCreated())).get("id").asText();
+            JsonNode run = body(call(postJson(BASE + "/schedules/{id}/run", Map.of(), id)).andExpect(status().isOk()));
+            assertThat(run.get("status").asText()).as(report).isEqualTo("DELIVERED");
+            call(get(BASE + "/runs/{id}/file", run.get("id").asText())).andExpect(status().isOk());
+            call(postJson(BASE + "/schedules/{id}/pause", Map.of(), id)).andExpect(status().isOk());
+            if ("profitability".equals(report)) {
+                margins = run.get("id").asText();
+            }
+        }
+        // COMPLIANCE may create schedules but must not see margins.
+        signInAs("COMPLIANCE");
+        call(postJson(BASE + "/schedules", schedule("profitability"))).andExpect(status().isForbidden());
+        call(get(BASE + "/runs/{id}/file", margins)).andExpect(status().isForbidden());
+    }
+
+    /** Stock with no type and a voided draft invoice with no dates, quantity or price are valid rows. */
+    private void insertRowsWithEmptyColumns() {
+        jdbc.update("INSERT INTO inventory.stock_items (item_code, on_hand_m3) VALUES (?, 0.5)", "NOTYPE-" + tag);
+        Long customer = jdbc.queryForObject("INSERT INTO sales.customers (customer_code) VALUES (?) RETURNING id", Long.class,
+                "CUS-" + tag);
+        Long invoice = jdbc.queryForObject("""
+                INSERT INTO sales.invoices (invoice_no, customer_id, status, void_reason)
+                VALUES (?, ?, 'VOID', 'Raised by mistake') RETURNING id
+                """, Long.class, "VOID-" + tag, customer);
+        jdbc.update("INSERT INTO sales.invoice_lines (invoice_id) VALUES (?)", invoice);
+    }
+
+    @Test
+    void logsADownloadInTheDeliveryLog() throws Exception {
+        signInAs("MANAGEMENT");
+        Map<String, Object> download = Map.of("reportId", "expiry", "format", "PDF", "rows", 3, "sizeBytes", 2500);
+        JsonNode run = body(call(postJson(BASE + "/runs/downloads", download)).andExpect(status().isCreated()));
+        assertThat(run.get("status").asText()).isEqualTo("DELIVERED");
+        assertThat(run.has("scheduleId")).isFalse();
+        assertThat(run.get("rows").asInt()).isEqualTo(3);
+        assertThat(run.get("sizeKb").asInt()).isEqualTo(2);
+        assertThat(run.get("by").asText()).startsWith("Test ");
+        assertThat(body(call(getJson(BASE + "/runs")).andExpect(status().isOk())).findValuesAsText("id")).contains(run.get("id").asText());
+        call(get(BASE + "/runs/{id}/file", run.get("id").asText())).andExpect(status().isNotFound());
+
+        call(postJson(BASE + "/runs/downloads", Map.of("reportId", "nothing", "format", "PDF", "rows", 0, "sizeBytes", 0)))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("INVALID_REPORT"));
+        call(postJson(BASE + "/runs/downloads", Map.of("reportId", "expiry", "format", "XLSX", "rows", 0, "sizeBytes", 0)))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

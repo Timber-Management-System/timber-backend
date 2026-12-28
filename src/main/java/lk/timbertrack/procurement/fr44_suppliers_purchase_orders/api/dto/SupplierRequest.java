@@ -2,6 +2,7 @@ package lk.timbertrack.procurement.fr44_suppliers_purchase_orders.api.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lk.timbertrack.core.web.OnCreate;
@@ -15,7 +16,8 @@ import lk.timbertrack.core.web.OnUpdate;
 public record SupplierRequest(
         @Size(max = 64) String supplierCode,
         @Size(max = 255) String name,
-        @Size(max = 64) String category,
+        @Pattern(regexp = "LOGS|CONSUMABLES|SPARES|SERVICES|TRANSPORT",
+                message = "must be LOGS, CONSUMABLES, SPARES, SERVICES or TRANSPORT") String category,
         @Size(max = 255) String contactName,
         @Size(max = 32) String phone,
         @Email @Size(max = 254) String email,
