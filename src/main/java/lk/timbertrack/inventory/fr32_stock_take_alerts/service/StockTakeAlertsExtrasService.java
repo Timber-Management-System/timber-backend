@@ -5,11 +5,15 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import lk.timbertrack.inventory.fr32_stock_take_alerts.api.dto.StockTakeAlertsResponse;
+import lk.timbertrack.core.audit.AuditService;
+import lk.timbertrack.core.error.NotFoundException;
+import lk.timbertrack.core.security.CurrentUser;
 import lk.timbertrack.inventory.fr32_stock_take_alerts.api.dto.StockTakeAlertsResponse.CountVarianceAlert;
 import lk.timbertrack.inventory.fr32_stock_take_alerts.api.dto.StockTakeAlertsResponse.LowStockItemAlert;
+import lk.timbertrack.inventory.fr32_stock_take_alerts.api.dto.StockTakeAlertsResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,9 +25,29 @@ import org.springframework.transaction.annotation.Transactional;
 public class StockTakeAlertsExtrasService {
 
     private final JdbcTemplate jdbc;
+    private final AuditService audit;
 
-    public StockTakeAlertsExtrasService(JdbcTemplate jdbc) {
+    public StockTakeAlertsExtrasService(JdbcTemplate jdbc, AuditService audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
+    }
+
+    /** Sets the minimum level of one stock item; it shows in the alerts while its stock is below it. */
+    @Transactional
+    public void setThreshold(long itemId, BigDecimal minThresholdM3) {
+        List<BigDecimal> before = jdbc.query("SELECT min_threshold_m3 FROM inventory.stock_items WHERE id = ? FOR UPDATE",
+                (rs, i) -> rs.getBigDecimal("min_threshold_m3"), itemId);
+        if (before.isEmpty()) {
+            throw new NotFoundException("inventory.stock_items", itemId);
+        }
+        jdbc.update("""
+                UPDATE inventory.stock_items
+                   SET min_threshold_m3 = ?, version = version + 1, updated_at = now(), updated_by = ?
+                 WHERE id = ?
+                """, minThresholdM3, CurrentUser.idOrNull(), itemId);
+        audit.record("UPDATE", "inventory.stock_items", itemId,
+                Collections.singletonMap("minThresholdM3", before.get(0)),
+                Collections.singletonMap("minThresholdM3", minThresholdM3));
     }
 
     /**

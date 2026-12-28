@@ -235,9 +235,8 @@ public class StockTakeService extends CrudService<StockTakeSession, StockTakeReq
         child.setVarianceM3(varianceM3);
         child.setVariancePct(variancePct);
         child.setMinThresholdM3(thresholdM3);
-        if (child.getCountedBy() == null) {
-            child.setCountedBy(CurrentUser.idOrNull());
-        }
+        // Never taken from the request: BR-07 relies on knowing who really counted.
+        child.setCountedBy(CurrentUser.idOrNull());
         if (child.getCountedAt() == null) {
             child.setCountedAt(Instant.now());
         }

@@ -26,6 +26,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | POST | /api/v1/inventory/stock-take/records/{id}/approve | INVENTORY.APPROVE | Works + TODO checks | SUBMITTED → APPROVED. Approve: create a stock adjustment for each variance (BR-09). BR-07 maker-checker. |
 | GET | /api/v1/inventory/stock-take/records/{id}/counts | INVENTORY.READ | Works | List inventory.stock_take_counts |
 | POST | /api/v1/inventory/stock-take/records/{id}/counts | INVENTORY.UPDATE | Works + TODO checks | Add a inventory.stock_take_counts row |
+| PUT | /api/v1/inventory/stock-take/thresholds/{itemId} | INVENTORY.UPDATE | Works | Set the minimum stock level (m³) of an item |
 | GET | /api/v1/inventory/stock-take/alerts | INVENTORY.READ | Works | Items below min_threshold_m3 and counts with a variance. |
 | GET | /api/v1/inventory/stock-take/sessions | INVENTORY.READ | Works | Sessions for the page's picker (location name, line count), newest first |
 | GET | /api/v1/inventory/stock-take/lines?sessionId= | INVENTORY.READ | Works | Counted lines of a session with item, species, grade, location and who counted (default: newest session) |
