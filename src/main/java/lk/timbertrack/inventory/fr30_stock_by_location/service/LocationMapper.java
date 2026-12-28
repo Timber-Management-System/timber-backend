@@ -18,6 +18,7 @@ public final class LocationMapper {
                 e.getType(),
                 e.getParentId(),
                 e.getActive(),
+                e.getCapacityM3(),
                 e.getVersion(),
                 e.getCreatedAt(),
                 e.getCreatedBy(),
@@ -37,7 +38,10 @@ public final class LocationMapper {
             e.setType(r.type());
         }
         if (r.parentId() != null) {
-            e.setParentId(r.parentId());
+            e.setParentId(r.parentId() == 0 ? null : r.parentId());
+        }
+        if (r.capacityM3() != null) {
+            e.setCapacityM3(r.capacityM3().signum() == 0 ? null : r.capacityM3());
         }
         if (r.active() != null) {
             e.setActive(r.active());

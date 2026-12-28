@@ -7,7 +7,9 @@ public enum MasterDataErrorCode implements ErrorCode {
     /** A species code is unique for ever, also after deactivation (FR-57.1). */
     DUPLICATE_CODE(409),
     /** A species with open permits or stock on hand cannot be deactivated. */
-    SPECIES_IN_USE(409);
+    SPECIES_IN_USE(409),
+    /** A new tax rate starts after the approved one it replaces: past rates are never rewritten. */
+    TAX_RATE_DATE(422);
 
     private final int httpStatus;
 

@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lk.timbertrack.admin.fr57_master_data.service.TaxRateService;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.error.ApiException;
 import lk.timbertrack.core.error.NotFoundException;
@@ -24,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * FR-39 invoices (sequence diagram H "Generate invoice"). DRAFT → ISSUED (totals fixed from then on) or VOID with a
  * reason; never deleted or edited once issued (BR-09): an issued invoice is corrected with a credit note (FR-41). VAT
- * comes from the "finance" settings (vatRatePct). The due date is the issue date plus the customer's payment terms.
+ * is the approved tax rate in force on the invoice date (FR-57). The due date is the issue date plus the customer's payment terms.
  */
 @Service
 public class InvoiceService {
@@ -47,17 +48,29 @@ public class InvoiceService {
     private final AuditService audit;
     private final ReferenceGenerator references;
     private final SalesLedgerService ledger;
+    private final TaxRateService taxRates;
 
-    public InvoiceService(NamedParameterJdbcTemplate jdbc, AuditService audit, ReferenceGenerator references, SalesLedgerService ledger) {
+    public InvoiceService(NamedParameterJdbcTemplate jdbc, AuditService audit, ReferenceGenerator references, SalesLedgerService ledger,
+            TaxRateService taxRates) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.references = references;
         this.ledger = ledger;
+        this.taxRates = taxRates;
     }
 
-    /** VAT % for new invoices (admin.system_settings "finance".vatRatePct). */
+    /** VAT % for invoices issued today. */
     @Transactional(readOnly = true)
     public BigDecimal vatRate() {
+        return vatRateOn(CompanyClock.today());
+    }
+
+    /** The FR-57 rate in force that day; before the first one, the "finance" setting (vatRatePct). */
+    private BigDecimal vatRateOn(LocalDate day) {
+        return taxRates.vatRateOn(day).orElseGet(this::settingsVatRate);
+    }
+
+    private BigDecimal settingsVatRate() {
         List<BigDecimal> rate = jdbc.query("""
                 SELECT ("values"->>'vatRatePct')::numeric AS rate FROM admin.system_settings WHERE section = 'finance'
                 """, new MapSqlParameterSource(), (rs, n) -> rs.getBigDecimal("rate"));
@@ -101,7 +114,7 @@ public class InvoiceService {
                     """, new MapSqlParameterSource("id", order.id()), (rs, n) -> rs.getLong("id")).stream().findFirst().orElse(null);
         }
 
-        BigDecimal rate = vatRate();
+        BigDecimal rate = vatRateOn(in.issueDate());
         // Same sums as the frontend's invoiceTotals: lines added exactly, then rounded to cents.
         BigDecimal subtotal = BigDecimal.ZERO;
         for (InvoiceLineInput line : in.lines()) {
