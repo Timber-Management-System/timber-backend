@@ -9,11 +9,14 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Part;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.security.SecurityProperties;
@@ -67,8 +70,22 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        CachedBodyRequest cached = new CachedBodyRequest(request);
-        String hash = sha256(request.getMethod() + " " + request.getRequestURI() + "\n" + new String(cached.body(), StandardCharsets.UTF_8));
+        // A file upload must stay readable by the servlet container, so its parts are fingerprinted instead of the raw body.
+        HttpServletRequest forward = request;
+        String content;
+        if (isMultipart(request)) {
+            try {
+                content = describeParts(request);
+            } catch (IllegalStateException ex) {
+                chain.doFilter(request, response); // too large: the normal upload error handling answers
+                return;
+            }
+        } else {
+            CachedBodyRequest cached = new CachedBodyRequest(request);
+            content = new String(cached.body(), StandardCharsets.UTF_8);
+            forward = cached;
+        }
+        String hash = sha256(request.getMethod() + " " + request.getRequestURI() + "\n" + content);
         int claimed = jdbc.update("""
                 INSERT INTO admin.idempotency_keys (idem_key, user_id, request_hash, expires_at, created_by)
                 VALUES (?, ?, ?, now() + interval '24 hours', ?)
@@ -83,7 +100,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         }
         ContentCachingResponseWrapper wrapped = new ContentCachingResponseWrapper(response);
         try {
-            chain.doFilter(cached, wrapped);
+            chain.doFilter(forward, wrapped);
         } finally {
             int status = wrapped.getStatus();
             if (status < 500) {
@@ -120,6 +137,23 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         }
     }
 
+    private static boolean isMultipart(HttpServletRequest request) {
+        String type = request.getContentType();
+        return type != null && type.toLowerCase(Locale.ROOT).startsWith("multipart/");
+    }
+
+    /** Name, file name, size and content digest of each part (the boundary differs between retries, so it is left out). */
+    private static String describeParts(HttpServletRequest request) throws IOException, ServletException {
+        StringBuilder out = new StringBuilder();
+        for (Part part : request.getParts()) {
+            try (InputStream in = part.getInputStream()) {
+                out.append(part.getName()).append('|').append(part.getSubmittedFileName()).append('|').append(part.getSize())
+                        .append('|').append(HexFormat.of().formatHex(digest(in.readAllBytes()))).append('\n');
+            }
+        }
+        return out.toString();
+    }
+
     private boolean isJson(String body) {
         if (body == null || body.isBlank()) {
             return false;
@@ -133,8 +167,12 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     }
 
     private static String sha256(String text) {
+        return HexFormat.of().formatHex(digest(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static byte[] digest(byte[] bytes) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+            return MessageDigest.getInstance("SHA-256").digest(bytes);
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException(ex);
         }
