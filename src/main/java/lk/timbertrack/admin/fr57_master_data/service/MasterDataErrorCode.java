@@ -15,7 +15,9 @@ public enum MasterDataErrorCode implements ErrorCode {
     /** The grade rules list every active sawn timber grade once. */
     GRADE_RULES(422),
     /** BR-02: protection set on the legal register is removed there, not from the species form. */
-    PROTECTED_BY_REGISTER(409);
+    PROTECTED_BY_REGISTER(409),
+    /** A unit that active product sizes are sold in cannot be deactivated. */
+    UNIT_IN_USE(409);
 
     private final int httpStatus;
 
