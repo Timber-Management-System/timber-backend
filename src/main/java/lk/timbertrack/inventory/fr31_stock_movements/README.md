@@ -27,6 +27,8 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | POST | /api/v1/inventory/stock-movements/adjustments/{id}/approve | INVENTORY.APPROVE | Works + TODO checks | PENDING_APPROVAL → APPROVED. Approve the adjustment. BR-07 maker-checker; BR-05 stock must not go negative; then post an ADJUSTMENT movement and store movement_id (BR-09: adjust, never delete). |
 | POST | /api/v1/inventory/stock-movements/adjustments/{id}/reject | INVENTORY.APPROVE | Works + TODO checks | PENDING_APPROVAL → REJECTED. Reject the adjustment. |
 | POST | /api/v1/inventory/stock-movements/transfer | INVENTORY.CREATE | Works | Move stock between locations: one OUT and one IN movement in one transaction. BR-05 no negative stock. |
+| GET | /api/v1/inventory/log-intake/{receiptId} | INVENTORY.READ | Works | How many logs of a confirmed receipt are in stock |
+| POST | /api/v1/inventory/log-intake/{receiptId} | INVENTORY.CREATE | Works | Add the logs of a confirmed receipt (FR-24) to yard stock and mark them RECEIVED. Safe to repeat. |
 
 ## Tables owned by this FR
 
