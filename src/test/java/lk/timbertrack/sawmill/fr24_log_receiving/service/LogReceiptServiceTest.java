@@ -323,7 +323,7 @@ class LogReceiptServiceTest {
     }
 
     private LocationResponse location(boolean active) {
-        return new LocationResponse(30L, "YARD-01", "Log yard", "YARD", null, active, 0L, null, null, null, null);
+        return new LocationResponse(30L, "YARD-01", "Log yard", "YARD", null, active, null, 0L, null, null, null, null);
     }
 
     private void tracedLog() {

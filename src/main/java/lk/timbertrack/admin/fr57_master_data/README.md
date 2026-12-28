@@ -26,6 +26,14 @@ Frontend: `src/modules/audit-admin/fr-57-master-data`. Species are addressed by 
 | POST | /api/v1/master-data/species/{code}/reactivate | USERS_SETTINGS.UPDATE | Reactivate |
 | GET | /api/v1/master-data/volume-settings | signed in | Method, bark basis, units, by-product rule, lockedSince (BR-13, BR-15) |
 | PUT | /api/v1/master-data/volume-settings | USERS_SETTINGS.APPROVE | Save; 409 VOLUME_SETTINGS_LOCKED when method, bark basis or diameter unit change after the first log |
+| GET | /api/v1/master-data/tax-rates | signed in | All rates; status PENDING, SCHEDULED, ACTIVE, EXPIRED or REJECTED |
+| POST | /api/v1/master-data/tax-rates | USERS_SETTINGS.CREATE | Propose a rate; 409 DUPLICATE_CODE, 422 TAX_RATE_DATE |
+| POST | /api/v1/master-data/tax-rates/{id}/approve | USERS_SETTINGS.APPROVE | Another user than the creator (BR-07); ends the rate it replaces |
+| POST | /api/v1/master-data/tax-rates/{id}/reject | USERS_SETTINGS.APPROVE | Reject or withdraw, with a reason |
+
+Storage locations are FR-30's table and endpoints (`/api/v1/inventory/stock-by-location/locations`), which FR-57 maintains:
+`capacityM3`, unique code (409 DUPLICATE_LOCATION_CODE), no parent loops (422 INVALID_PARENT), and no deactivating a place
+that holds stock or active places (409 LOCATION_IN_USE).
 
 Every change is audited with old and new values (FR-57.4).
 
@@ -33,6 +41,7 @@ Every change is audited with old and new values (FR-57.4).
 
 - `SpeciesService.byId(id)`, `find(codeOrName)` (case and spaces ignored, BR-02), `activeRefs()` return `SpeciesRef`
   (id, code, name, protectedSpecies, specialPermit, active).
+- `TaxRateService.vatRateOn(date)` is the approved local VAT rate that day; invoices (FR-39) use it.
 - `VolumeSettingService.current()` returns the method (`VolumeCalculator.Formula`), bark basis, diameter unit, rounding scale
   and by-product rule. Calculate volumes with `VolumeCalculator` and this method; check bases with `BarkBasisRule`.
 
@@ -42,6 +51,7 @@ Every change is audited with old and new values (FR-57.4).
 | --- | --- | --- |
 | `admin.species` | `Species` | `domain/Species.java` |
 | `admin.volume_settings` | `VolumeSetting` | `domain/VolumeSetting.java` |
+| `admin.tax_rates` | (plain SQL) | `service/TaxRateService.java` |
 
 The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__admin_tables.sql`.
 Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
