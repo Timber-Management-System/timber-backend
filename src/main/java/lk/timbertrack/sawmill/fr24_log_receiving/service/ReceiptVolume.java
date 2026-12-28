@@ -1,6 +1,7 @@
 package lk.timbertrack.sawmill.fr24_log_receiving.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import lk.timbertrack.admin.fr57_master_data.service.VolumeSettingService.CurrentVolumeSettings;
 import lk.timbertrack.businessrules.br13_volume_method.VolumeCalculator;
 import lk.timbertrack.core.error.ApiException;
@@ -15,6 +16,11 @@ final class ReceiptVolume {
 
     static BigDecimal calculate(TimberLogResponse log, CurrentVolumeSettings settings) {
         requirePositive(log.lengthM(), "length");
+        // Field tagging (FR-16/17) measures one middle diameter only. Without end diameters there is nothing to
+        // recalculate from, so the volume registered at tagging is the one received.
+        if (log.smallEndCm() == null && log.largeEndCm() == null && positive(log.midGirthCm()) && positive(log.volumeM3())) {
+            return log.volumeM3().setScale(VolumeCalculator.DEFAULT_SCALE, RoundingMode.HALF_UP);
+        }
         BigDecimal middle = null;
         if (settings.method() != VolumeCalculator.Formula.HUBER) {
             requirePositive(log.smallEndCm(), "small-end diameter");
@@ -45,8 +51,12 @@ final class ReceiptVolume {
         return volume;
     }
 
+    private static boolean positive(BigDecimal value) {
+        return value != null && value.signum() > 0;
+    }
+
     private static void requirePositive(BigDecimal value, String measurement) {
-        if (value == null || value.signum() <= 0) {
+        if (!positive(value)) {
             throw new ApiException(PlatformErrorCode.VALIDATION_FAILED,
                     "The registered log needs a positive " + measurement + ".");
         }
