@@ -35,6 +35,13 @@ class TripPageIntegrationTest extends TransportTestBase {
     }
 
     @Test
+    void formOptionsShowTheCapacityEnteredOnTheFleetPage() throws Exception {
+        jdbc.update("UPDATE transport.vehicles SET capacity_tons = 15, capacity_m3 = NULL WHERE reg_no = ?", "WP " + tag);
+        call(getJson("/api/v1/transport/trips/form-options")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.vehicles[?(@.regNo == 'WP " + tag + "')].capacityTons").value(hasItem(15.0)));
+    }
+
+    @Test
     void saveReservesTheLogsAndDispatchSendsTheTripOnItsWay() throws Exception {
         JsonNode planned = body(call(postJson("/api/v1/transport/trips", trip(driver, "", logNos.subList(0, 2), false)))
                 .andExpect(status().isCreated())

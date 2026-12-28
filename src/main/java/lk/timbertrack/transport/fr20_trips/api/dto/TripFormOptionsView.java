@@ -17,7 +17,7 @@ public record TripFormOptionsView(
         String nextTripCode,
         String nextDeliveryNoteNo) {
 
-    /** capacityTons carries the vehicle's capacity in m³ (the register keeps m³). */
+    /** capacityTons is the fleet page's tons; vehicles recorded without it fall back to the register's m³. */
     public record Vehicle(String id, String regNo, BigDecimal capacityTons, boolean serviceUpToDate) {
     }
 

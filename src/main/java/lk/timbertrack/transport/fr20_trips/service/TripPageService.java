@@ -145,10 +145,10 @@ public class TripPageService {
         LocalDate today = CompanyClock.today();
         MapSqlParameterSource p = new MapSqlParameterSource("today", today).addValue("open", OPEN);
         List<TripFormOptionsView.Vehicle> vehicles = jdbc.query("""
-                SELECT v.id, v.reg_no, v.capacity_m3, %s AS service_ok
+                SELECT v.id, v.reg_no, COALESCE(v.capacity_tons, v.capacity_m3) AS capacity, %s AS service_ok
                   FROM transport.vehicles v WHERE v.status <> 'RETIRED' ORDER BY v.reg_no
                 """.formatted(SERVICE_OK), p, (rs, i) -> new TripFormOptionsView.Vehicle(String.valueOf(rs.getLong("id")),
-                rs.getString("reg_no"), rs.getBigDecimal("capacity_m3"), rs.getBoolean("service_ok")));
+                rs.getString("reg_no"), rs.getBigDecimal("capacity"), rs.getBoolean("service_ok")));
         List<TripFormOptionsView.Driver> drivers = jdbc.query("""
                 SELECT d.id, COALESCE(d.full_name, d.driver_code) AS name, d.licence_expires
                   FROM transport.drivers d WHERE d.status NOT IN ('INACTIVE', 'ON_LEAVE') ORDER BY name
