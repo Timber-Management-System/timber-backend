@@ -13,19 +13,25 @@ Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.m
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+Frontend: `src/modules/licence-permit/fr-04-company-licence`. Permission area LICENCES_PERMITS. No delete (BR-09).
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/licence-permit/licences | LICENCES_PERMITS.READ | Works | List licence.company_licences (paging, filters, sort, q) |
-| GET | /api/v1/licence-permit/licences/{id} | LICENCES_PERMITS.READ | Works | Get one row |
-| POST | /api/v1/licence-permit/licences | LICENCES_PERMITS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/licence-permit/licences/{id} | LICENCES_PERMITS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/licence-permit/licences/{id}/suspend | LICENCES_PERMITS.APPROVE | Works + TODO checks | ACTIVE → SUSPENDED. Suspend a licence. BR-06 then blocks new permits and felling under it. |
-| POST | /api/v1/licence-permit/licences/{id}/reinstate | LICENCES_PERMITS.APPROVE | Works + TODO checks | SUSPENDED → ACTIVE. Reinstate a suspended licence. |
-| GET | /api/v1/licence-permit/licences/{id}/documents | LICENCES_PERMITS.READ | Works | List licence.licence_documents |
-| POST | /api/v1/licence-permit/licences/{id}/documents | LICENCES_PERMITS.UPDATE | Works + TODO checks | Add a licence.licence_documents row |
+| Method | Path | Action | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/licence-permit/licences | READ | Licences with documents and history; filters q, type, status = active / expiring-soon / expired |
+| GET | /api/v1/licence-permit/licences/summary | READ | Total, active, expiring soon, expired (FR-04.1) |
+| GET | /api/v1/licence-permit/licences/{id} | READ | One licence (404 LICENCE_NOT_FOUND) |
+| POST | /api/v1/licence-permit/licences | CREATE | Register; 409 DUPLICATE_LICENCE; expiry after issue (FR-04.2) |
+| PUT | /api/v1/licence-permit/licences/{id} | UPDATE | Correct with a reason; 422 NO_CHANGES (FR-04.3) |
+| POST | /api/v1/licence-permit/licences/{id}/renew | UPDATE | New period ending later; 422 RENEWAL_NOT_LATER (FR-04.4) |
+| GET, POST | /api/v1/licence-permit/licences/{id}/documents | READ / UPDATE | PDF, JPEG or PNG up to 5 MB; 400 INVALID_FILE (FR-04.5) |
+
+Status is derived from the expiry date in Colombo days: expiring-soon at 30 days or fewer (FR-04.6). The history
+(CREATED, CORRECTED, RENEWED, DOCUMENT with reason and field changes) is read from the audit log.
+
+## For other modules
+
+`CompanyLicenceService.ref(id)`, `byNumber(no)`, `validToday()` and `requireValidFor(id, until)`: BR-06, the licence must be
+ACTIVE, not expired and valid through `until` (PERMIT_NOT_VALID otherwise). Used by FR-05.
 
 ## Tables owned by this FR
 
@@ -43,16 +49,9 @@ Need a new column? Add a **new** migration (docs/06-database-guide.md), then add
 
 Call the rule class from your service. Never copy its logic.
 
-## Your TODO list
+## Status
 
-- [ ] `service/CompanyLicenceService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/CompanyLicenceService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/CompanyLicenceService.java` → `suspend`: call BR-06 before the status changes. Suspend a licence. BR-06 then blocks new permits and felling under it.
-- [ ] `service/CompanyLicenceService.java` → `reinstate`: Reinstate a suspended licence.
-- [ ] `service/CompanyLicenceService.java` → `addLicenceDocument`: check the parent status allows new documents.
-- [ ] Tests: add `src/test/java/lk/timbertrack/licence/fr04_company_licence/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-04)` and `NotImplementedYetException`.
+Done, with tests in `src/test/java/lk/timbertrack/licence/fr04_company_licence/`.
 
 ## Folder layout
 

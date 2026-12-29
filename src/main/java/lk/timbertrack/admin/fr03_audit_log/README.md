@@ -13,14 +13,24 @@ Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.m
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+Contract: timber-frontend `docs/api/audit-log.md`. Read only: there is no create, update or delete (FR-03.2, BR-09).
 
 | Method | Path | Permission | State | What it does |
 | --- | --- | --- | --- | --- |
-| GET | /api/v1/audit-logs | USERS_SETTINGS.READ | Works | List admin.audit_log (paging, filters, sort, q) |
-| GET | /api/v1/audit-logs/{id} | USERS_SETTINGS.READ | Works | Get one row |
-| GET | /api/v1/audit-logs/export | USERS_SETTINGS.READ | 501 TODO | Download the filtered audit log as CSV. |
+| GET | /api/v1/audit-logs | USERS_SETTINGS.READ | Done | Entries newest first; filters q, dateFrom, dateTo (Colombo days), user, module, action, recordId (FR-03.3) |
+| GET | /api/v1/audit-logs/summary | USERS_SETTINGS.READ | Done | Events, distinct users, updates, approvals for the filter (FR-03.5) |
+| GET | /api/v1/audit-logs/export | USERS_SETTINGS.READ | Done | CSV, UTF-8 with BOM, formula cells escaped, max 50,000 rows; the export is audited (FR-03.4) |
+| GET | /api/v1/audit-logs/{id} | USERS_SETTINGS.READ | Done | One entry |
+
+How an entry is built from an `admin.audit_log` row (`service/AuditLogQueryService.java`):
+
+- **module**: from the schema (auth → Users, admin → System, licence → Permits, site/felling → Felling, transport → Transport,
+  sawmill → Production, inventory → Inventory, sales → Sales, procurement → Procurement, finance → Finance, reporting → Reports).
+- **action**: CREATE; APPROVE (approve, reject, verify, decision); DELETE (void, cancel, deactivate, archive, write-off, revoke);
+  LOGIN (login, failed login, logout); everything else UPDATE. `detail` keeps the stored action (for example SUBMIT).
+- **recordId**: the record's business code (`...No`, `...Code`, e-mail) from this row or the record's latest create/update row,
+  otherwise the database id.
+- **changes**: field-by-field difference of the old and new values; **reason**: the `reason` of the action.
 
 ## Tables owned by this FR
 
@@ -37,12 +47,10 @@ Need a new column? Add a **new** migration (docs/06-database-guide.md), then add
 
 Call the rule class from your service. Never copy its logic.
 
-## Your TODO list
+## Status
 
-- [ ] `service/AuditLogExtrasService.java` → `exportCsv` (now 501): Download the filtered audit log as CSV. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/admin/fr03_audit_log/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-03)` and `NotImplementedYetException`.
+Done: list, summary, export, tests in `src/test/java/lk/timbertrack/admin/fr03_audit_log/`.
+Open decision (PDD 14.1): may Management and Auditor read the audit log too? Today it needs USERS_SETTINGS.READ.
 
 ## Folder layout
 

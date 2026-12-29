@@ -2,20 +2,14 @@ package lk.timbertrack.site.fr13_protected_species.api;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.util.List;
-import java.util.Map;
 import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
 import lk.timbertrack.core.security.RequirePermission;
 import lk.timbertrack.core.web.ApiPaths;
-import lk.timbertrack.core.web.OnCreate;
-import lk.timbertrack.core.web.OnUpdate;
 import lk.timbertrack.core.web.PageQuery;
 import lk.timbertrack.core.web.PageResponse;
-import lk.timbertrack.site.fr13_protected_species.api.dto.ProtectedSpeciesEventRequest;
-import lk.timbertrack.site.fr13_protected_species.api.dto.ProtectedSpeciesEventResponse;
-import lk.timbertrack.site.fr13_protected_species.api.dto.ProtectedSpeciesRequest;
-import lk.timbertrack.site.fr13_protected_species.api.dto.ProtectedSpeciesResponse;
+import lk.timbertrack.site.fr13_protected_species.api.dto.ProtectedSpeciesInput;
+import lk.timbertrack.site.fr13_protected_species.api.dto.ProtectedSpeciesView;
 import lk.timbertrack.site.fr13_protected_species.service.ProtectedSpeciesService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
@@ -31,9 +25,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * FR-13 Protected species: REST endpoints for site.protected_species.
- * Controllers only translate HTTP to service calls. No business logic and no repositories here.
- * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
+ * FR-13 protected species (screen S-03.5). The list is legal data, so changing it needs TREES_FELLING approve
+ * (supervisors and managers, not field teams). No delete (BR-09): a species is DELISTED.
  */
 @RestController
 @RequestMapping(ApiPaths.V1 + "/site-tree/protected-species")
@@ -48,45 +41,31 @@ public class ProtectedSpeciesController {
 
     @GetMapping
     @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "List protected species", description = "1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
-    public PageResponse<ProtectedSpeciesResponse> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
-        return service.list(page, params);
+    @Operation(summary = "The protected species list", description = "A to Z. q = name, code, scientific name or reference. Filter: status.")
+    public PageResponse<ProtectedSpeciesView> list(@ParameterObject PageQuery page, @RequestParam(required = false) String status) {
+        return service.list(page, status);
     }
 
     @GetMapping("/{id}")
     @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "Get one protected specy")
-    public ProtectedSpeciesResponse get(@PathVariable Long id) {
+    @Operation(summary = "One species with its history")
+    public ProtectedSpeciesView get(@PathVariable Long id) {
         return service.get(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.CREATE)
-    @Operation(summary = "Create a protected specy", description = "Send an Idempotency-Key header (UUID) so a retried request does not create a second row.")
-    public ProtectedSpeciesResponse create(@Validated(OnCreate.class) @RequestBody ProtectedSpeciesRequest request) {
-        return service.create(request);
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.APPROVE)
+    @Operation(summary = "Add a species to the list", description = "The species must be in master data (422 UNKNOWN_SPECIES); 409 DUPLICATE.")
+    public ProtectedSpeciesView create(@Validated @RequestBody ProtectedSpeciesInput input) {
+        return service.create(input);
     }
 
     @PutMapping("/{id}")
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Update a protected specy", description = "Only non-null fields change. version must match (409 VERSION_CONFLICT if someone saved first).")
-    public ProtectedSpeciesResponse update(@PathVariable Long id, @Validated(OnUpdate.class) @RequestBody ProtectedSpeciesRequest request) {
-        return service.update(id, request);
-    }
-
-    @GetMapping("/{id}/events")
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.READ)
-    @Operation(summary = "List the events of one protected specy")
-    public List<ProtectedSpeciesEventResponse> listEvents(@PathVariable Long id) {
-        return service.listEvents(id);
-    }
-
-    @PostMapping("/{id}/events")
-    @ResponseStatus(HttpStatus.CREATED)
-    @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
-    @Operation(summary = "Add a row to the events of one protected specy")
-    public ProtectedSpeciesEventResponse addProtectedSpeciesEvent(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody ProtectedSpeciesEventRequest request) {
-        return service.addProtectedSpeciesEvent(id, request);
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.APPROVE)
+    @Operation(summary = "Change a species on the list", description = "reason of 10+ characters. Becoming PROTECTED flags its pending and "
+            + "approved trees; leaving PROTECTED sends its protected trees back for approval.")
+    public ProtectedSpeciesView update(@PathVariable Long id, @Validated @RequestBody ProtectedSpeciesInput input) {
+        return service.update(id, input);
     }
 }

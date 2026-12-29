@@ -1,5 +1,4 @@
-
-# FR-34 Stock Valuation
+﻿# FR-34 Stock Valuation
 
 | | |
 | --- | --- |
@@ -20,18 +19,19 @@ Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.m
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/inventory/stock-valuation` | INVENTORY.READ | Works | List inventory.stock_valuation_snapshots (paging, filters, sort, q) |
 | GET | `/api/v1/inventory/stock-valuation/{id}` | INVENTORY.READ | Works | Get one valuation snapshot |
-| POST | `/api/v1/inventory/stock-valuation/snapshots` | INVENTORY.UPDATE | Works | Create today's valuation snapshots, one per stock item |
+| POST | `/api/v1/inventory/stock-valuation/snapshots` | INVENTORY.UPDATE | Works | Create or refresh today's valuation snapshots |
 
 ### Snapshot behavior
 
-- Uses the current date as `snapshot_date`.
-- Reads stock items through the FR-29 `StockItemService`.
-- Creates at most one snapshot per stock item per day.
+- Uses the company business date from `CompanyClock`.
+- Reads stock items directly from `inventory.stock_items`.
+- Stores one snapshot per stock item per business day.
 - Calculates `value_lkr` using `unit_cost × on_hand_m3`.
-- Rounds the calculated value to 2 decimal places using HALF_UP.
+- Rounds the calculated value to 2 decimal places.
 - Includes stock items with zero quantity.
-- Includes stock items with a null unit cost; in that case `unit_cost` and `value_lkr` remain null.
-- Repeated requests on the same day do not create duplicate snapshots for an item.
+- Includes stock items with a null unit cost; their `value_lkr` is stored as zero and they are reported in `itemsWithoutCost`.
+- Repeated requests on the same day refresh existing snapshots instead of creating duplicate rows.
+- Records the snapshot operation in the audit log.
 - The POST endpoint does not require a request body.
 
 ## Tables owned by this FR
@@ -59,14 +59,14 @@ Call the relevant rule class from your service when required. Never copy busines
 ## Implementation status
 
 - [x] Implement `service/StockValuationExtrasService.java` → `takeSnapshot`.
-- [x] Read stock items using FR-29 `StockItemService`.
-- [x] Create one valuation snapshot per stock item per day.
-- [x] Prevent duplicate daily snapshots.
+- [x] Use `CompanyClock` for the business date.
+- [x] Read stock items from `inventory.stock_items`.
+- [x] Create or refresh one valuation snapshot per stock item per day.
 - [x] Calculate valuation using `unit_cost × on_hand_m3`.
-- [x] Keep null unit costs and valuation values null.
-- [x] Implement the POST endpoint without an unnecessary request body.
-- [x] Add API integration tests for the happy path, permissions, authentication, null unit cost and duplicate prevention.
-- [x] Run `./mvnw verify` successfully.
+- [x] Store zero valuation for items without a unit cost and report them in the snapshot summary.
+- [x] Record snapshot operations in the audit log.
+- [x] Implement the POST endpoint without a request body.
+- [x] Add API integration tests for snapshot creation, reading, permissions, authentication, missing unit cost and repeated requests.
 
 ## Tests
 
@@ -80,15 +80,17 @@ Covered scenarios:
 2. Auditor can read but cannot create snapshots.
 3. Unauthenticated users cannot access stock valuation.
 4. Stock items without a unit cost are included.
-5. Repeated snapshot requests do not create duplicate rows.
+5. Repeated snapshot requests refresh the existing row without creating duplicates.
 
-Latest verification:
+Latest verification before merge conflict resolution:
 
 - Tests run: 60
 - Failures: 0
 - Errors: 0
 - Skipped: 0
 - Build: SUCCESS
+
+Run verification again after resolving the merge conflicts.
 
 ## Folder layout
 

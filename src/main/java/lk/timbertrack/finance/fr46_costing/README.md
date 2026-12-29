@@ -26,7 +26,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | POST | /api/v1/finance/costing/rates/{id}/reject | INVOICES_PAYMENTS.APPROVE | Works + TODO checks | PENDING → REJECTED. Reject the rate. |
 | GET | /api/v1/finance/costing/entries | INVOICES_PAYMENTS.READ | Works | List finance.cost_entries (paging, filters, sort, q) |
 | GET | /api/v1/finance/costing/entries/{id} | INVOICES_PAYMENTS.READ | Works | Get one row |
-| GET | /api/v1/finance/costing | INVOICES_PAYMENTS.READ | 501 TODO | Cost per processing order / batch: logs, labour, machine, transport, overhead. |
+| GET | /api/v1/finance/costing | INVOICES_PAYMENTS.READ | Works | Cost per processing order / batch: logs, labour, machine, transport, overhead. |
 
 ## Tables owned by this FR
 
@@ -50,7 +50,7 @@ Call the rule class from your service. Never copy its logic.
 - [ ] `service/CostRateService.java` → `beforeUpdate`: block changes the current status does not allow.
 - [ ] `service/CostRateService.java` → `approve`: call BR-07 before the status changes. Approve the rate. BR-07 maker-checker.
 - [ ] `service/CostRateService.java` → `reject`: Reject the rate.
-- [ ] `service/CostingExtrasService.java` → `costPerBatch` (now 501): Cost per processing order / batch: logs, labour, machine, transport, overhead. Replace `JsonNode` with a DTO record.
+- [x] `service/CostingExtrasService.java` → `costPerBatch`: Cost per processing order / batch: logs, labour, machine, transport, overhead. Replace `JsonNode` with a DTO record.
 - [ ] Tests: add `src/test/java/lk/timbertrack/finance/fr46_costing/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-46)` and `NotImplementedYetException`.

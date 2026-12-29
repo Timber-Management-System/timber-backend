@@ -3,6 +3,7 @@ package lk.timbertrack.finance.fr47_wages.api.dto;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -19,6 +20,8 @@ public record WorkerRequest(
         @Size(max = 255) String fullName,
         Long teamId,
         @Size(max = 255) String role,
+        @Pattern(regexp = "FELLING|TRANSPORT|SAWMILL|YARD", message = "must be FELLING, TRANSPORT, SAWMILL or YARD") String crew,
+        @Size(max = 255) String site,
         @Digits(integer = 12, fraction = 2) @PositiveOrZero BigDecimal dailyRate,
         @Digits(integer = 12, fraction = 2) @PositiveOrZero BigDecimal overtimeRate,
         @Size(max = 255) String bankName,

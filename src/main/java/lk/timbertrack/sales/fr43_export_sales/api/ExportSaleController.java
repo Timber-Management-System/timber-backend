@@ -32,12 +32,13 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * FR-43 Export sales: REST endpoints for sales.export_sales.
- * Controllers only translate HTTP to service calls. No business logic and no repositories here.
- * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
+ * FR-43 Export sales: REST endpoints for the export sale records (sales.export_sales and its documents) with the
+ * status steps of {@link ExportSaleService}. The export sales page works on /sales/export-sales
+ * ({@link ExportSalePageController}). Controllers only translate HTTP to service calls. No business logic and no
+ * repositories here. There is no DELETE endpoint on purpose (BR-09).
  */
 @RestController
-@RequestMapping(ApiPaths.V1 + "/sales/export-sales")
+@RequestMapping(ApiPaths.V1 + "/sales/export-sales/records")
 @Tag(name = "FR-43 Export sales")
 public class ExportSaleController {
 

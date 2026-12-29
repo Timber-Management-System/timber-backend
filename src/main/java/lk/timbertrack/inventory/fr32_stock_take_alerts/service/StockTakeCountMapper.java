@@ -19,6 +19,8 @@ public final class StockTakeCountMapper {
                 e.getPhysicalM3(),
                 e.getVarianceM3(),
                 e.getVariancePct(),
+                e.getMinThresholdM3(),
+                e.getDecisionReason(),
                 e.getStatus(),
                 e.getCountedBy(),
                 e.getCountedAt(),
@@ -46,6 +48,12 @@ public final class StockTakeCountMapper {
         }
         if (r.variancePct() != null) {
             e.setVariancePct(r.variancePct());
+        }
+        if (r.minThresholdM3() != null) {
+            e.setMinThresholdM3(r.minThresholdM3());
+        }
+        if (r.decisionReason() != null) {
+            e.setDecisionReason(r.decisionReason());
         }
         if (r.countedBy() != null) {
             e.setCountedBy(r.countedBy());

@@ -28,6 +28,12 @@ public class Worker extends BaseEntity implements HasStatus {
     @Column(name = "role")
     private String role;
 
+    @Column(name = "crew")
+    private String crew;
+
+    @Column(name = "site")
+    private String site;
+
     @Column(name = "daily_rate", precision = 14, scale = 2)
     private BigDecimal dailyRate;
 
@@ -105,6 +111,22 @@ public class Worker extends BaseEntity implements HasStatus {
 
     public void setBankAccountEnc(byte[] bankAccountEnc) {
         this.bankAccountEnc = bankAccountEnc;
+    }
+
+    public String getCrew() {
+        return crew;
+    }
+
+    public void setCrew(String crew) {
+        this.crew = crew;
+    }
+
+    public String getSite() {
+        return site;
+    }
+
+    public void setSite(String site) {
+        this.site = site;
     }
 
     @Override

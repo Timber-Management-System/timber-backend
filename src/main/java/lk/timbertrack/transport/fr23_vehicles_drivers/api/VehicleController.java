@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  * There is no DELETE endpoint on purpose (BR-09): records are cancelled, voided or adjusted instead.
  */
 @RestController
-@RequestMapping(ApiPaths.V1 + "/transport/vehicles-drivers/vehicles")
+@RequestMapping(ApiPaths.V1 + "/transport/vehicles-drivers/records/vehicles")
 @Tag(name = "FR-23 Vehicles and drivers")
 public class VehicleController {
 

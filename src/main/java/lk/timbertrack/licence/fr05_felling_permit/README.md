@@ -13,26 +13,48 @@ Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.m
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+Screens S-02.1 (register), S-02.3 (new permit), S-18.3 (amend quota); sequence diagram B "Record felling permit". No delete (BR-09).
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/licence-permit/felling-permits | LICENCES_PERMITS.READ | Works | List licence.felling_permits (paging, filters, sort, q) |
-| GET | /api/v1/licence-permit/felling-permits/{id} | LICENCES_PERMITS.READ | Works | Get one row |
-| POST | /api/v1/licence-permit/felling-permits | LICENCES_PERMITS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/licence-permit/felling-permits/{id} | LICENCES_PERMITS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/licence-permit/felling-permits/{id}/submit | LICENCES_PERMITS.UPDATE | Works + TODO checks | DRAFT/REJECTED → PENDING. Send the permit for approval. BR-06: the company licence must be ACTIVE and not expired. |
-| POST | /api/v1/licence-permit/felling-permits/{id}/approve | LICENCES_PERMITS.APPROVE | Works + TODO checks | PENDING → ACTIVE. Approve the permit. BR-07: approver must not be the maker. |
-| POST | /api/v1/licence-permit/felling-permits/{id}/reject | LICENCES_PERMITS.APPROVE | Works + TODO checks | PENDING → REJECTED. Reject the permit with a reason. |
-| POST | /api/v1/licence-permit/felling-permits/{id}/suspend | LICENCES_PERMITS.APPROVE | Works + TODO checks | ACTIVE → SUSPENDED. Suspend an active permit (store the reason in suspend_reason). |
-| POST | /api/v1/licence-permit/felling-permits/{id}/close | LICENCES_PERMITS.APPROVE | Works + TODO checks | ACTIVE/SUSPENDED → CLOSED. Close the permit when felling is finished. |
-| GET | /api/v1/licence-permit/felling-permits/{id}/lots | LICENCES_PERMITS.READ | Works | List licence.permit_lots |
-| POST | /api/v1/licence-permit/felling-permits/{id}/lots | LICENCES_PERMITS.UPDATE | Works + TODO checks | Add a licence.permit_lots row |
-| GET | /api/v1/licence-permit/felling-permits/{id}/species-quotas | LICENCES_PERMITS.READ | Works | List licence.permit_species_quotas |
-| POST | /api/v1/licence-permit/felling-permits/{id}/species-quotas | LICENCES_PERMITS.UPDATE | Works + TODO checks | Add a licence.permit_species_quotas row |
-| GET | /api/v1/licence-permit/felling-permits/{id}/amendments | LICENCES_PERMITS.READ | Works | List licence.permit_amendments |
-| POST | /api/v1/licence-permit/felling-permits/{id}/amendments | LICENCES_PERMITS.UPDATE | Works + TODO checks | Add a licence.permit_amendments row |
+| Method | Path | Action | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/licence-permit/felling-permits | READ | Paged register; q = permit, licence or site; status = a stored status or `expiring` |
+| GET | /api/v1/licence-permit/felling-permits/summary | READ | Total, active, pending, expiring within 30 days, suspended, expired |
+| GET | /api/v1/licence-permit/felling-permits/form-options | READ | Licences valid today (FR-04), authorities, sites with lots (FR-10), species and protected species (FR-57), volume method (BR-13) |
+| GET | /api/v1/licence-permit/felling-permits/{id} | READ | One permit with its species split, lots and amendments |
+| POST | /api/v1/licence-permit/felling-permits | CREATE | `draft: true` saves a DRAFT; otherwise checks and sends for approval (PENDING) |
+| PUT | /api/v1/licence-permit/felling-permits/{id} | UPDATE | Edit a DRAFT or PENDING permit; 409 NOT_EDITABLE after a decision |
+| POST | /api/v1/licence-permit/felling-permits/{id}/approve | APPROVE | PENDING → ACTIVE; BR-07 (403 SELF_APPROVAL_NOT_ALLOWED); the licence is checked again |
+| POST | /api/v1/licence-permit/felling-permits/{id}/reject | APPROVE | PENDING → REJECTED with a reason |
+| POST | /api/v1/licence-permit/felling-permits/{id}/suspend | APPROVE | ACTIVE → SUSPENDED with a reason; notifies "felling-blocked" |
+| POST | /api/v1/licence-permit/felling-permits/{id}/reinstate | APPROVE | SUSPENDED → ACTIVE with a reason |
+| POST | /api/v1/licence-permit/felling-permits/{id}/amendments | UPDATE | New total quota; never below the felled volume |
+
+The permit refers to the licence, site, lots and species by number or name, as the screens do.
+
+### Checks when a permit is sent (not for a draft)
+
+| Check | Error |
+| --- | --- |
+| Permit number unique (stored in capitals) | 409 DUPLICATE_PERMIT_NO (drafts too) |
+| Licence registered, ACTIVE and not expired today (BR-06) | 422 LICENCE_EXPIRED |
+| Licence valid through the permit's last day (BR-06) | 422 LICENCE_ENDS_BEFORE_PERMIT |
+| No protected species (BR-02) | 422 SPECIES_PROTECTED (drafts too) |
+| Site, at least one lot of that site, at least one species, quota > 0 (trees > 0 for a TREES quota) | 400 VALIDATION_FAILED |
+| More than one species: every species has a quota and they add up to the total | 400 VALIDATION_FAILED |
+| The permit has not already ended | 400 VALIDATION_FAILED |
+
+Reasons for reject, suspend, reinstate and amend need at least 10 characters (BR-09): 422 REASON_REQUIRED.
+A quota below the approved felling (sum of APPROVED `licence.felling_entries`) is refused: 422 QUOTA_BELOW_USED.
+Deciding a permit that is not PENDING: 409 ALREADY_DECIDED.
+
+The volume method (SMALIAN, HUBER or NEWTON) is copied from master data when the permit is saved (BR-13).
+`PermitExpiryJob` runs at 00:05 Asia/Colombo and sets ACTIVE, SUSPENDED and PENDING permits past their last day to EXPIRED.
+Every change is in the audit log (CREATE, UPDATE, APPROVE, REJECT, SUSPEND, REINSTATE, AMEND, EXPIRE).
+
+## For other modules
+
+`FellingPermitService.ref(id)`, `byNumber(no)` and `requireActiveOn(id, date)`: BR-06, the permit must be ACTIVE and its
+period must cover the date (`PERMIT_NOT_VALID` otherwise). For FR-06 quota tracking, FR-08 transport permits and FR-15 work orders.
 
 ## Tables owned by this FR
 
@@ -43,45 +65,14 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | `licence.permit_species_quotas` | `PermitSpeciesQuota` | `domain/PermitSpeciesQuota.java` |
 | `licence.permit_amendments` | `PermitAmendment` | `domain/PermitAmendment.java` |
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__licence_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+Amendments are applied straight away (`status = 'APPLIED'`) because they record a decision the issuing authority has
+already made; the authority's reference and the reason are kept with the old and new values.
 
 ## Business rules
 
-- **BR-01** permit quota (trees and m³ per species can never pass the permit): `businessrules/br01_permit_quota/PermitQuotaRule.java`
-- **BR-06** expired or suspended licences and permits block new work: `businessrules/br06_expired_licence_block/ExpiredLicenceBlockRule.java`
-- **BR-07** the person who created a record cannot approve it: `businessrules/br07_maker_checker/MakerCheckerRule.java`
-
-Call the rule class from your service. Never copy its logic.
-
-## Your TODO list
-
-- [ ] `service/FellingPermitService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/FellingPermitService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/FellingPermitService.java` → `submit`: call BR-06 before the status changes. Send the permit for approval. BR-06: the company licence must be ACTIVE and not expired.
-- [ ] `service/FellingPermitService.java` → `approve`: call BR-07 before the status changes. Approve the permit. BR-07: approver must not be the maker.
-- [ ] `service/FellingPermitService.java` → `reject`: Reject the permit with a reason.
-- [ ] `service/FellingPermitService.java` → `suspend`: Suspend an active permit (store the reason in suspend_reason).
-- [ ] `service/FellingPermitService.java` → `close`: Close the permit when felling is finished.
-- [ ] `service/FellingPermitService.java` → `addPermitLot`: check the parent status allows new lots.
-- [ ] `service/FellingPermitService.java` → `addPermitSpeciesQuota`: check the parent status allows new species-quotas.
-- [ ] `service/FellingPermitService.java` → `addPermitAmendment`: check the parent status allows new amendments.
-- [ ] Tests: add `src/test/java/lk/timbertrack/licence/fr05_felling_permit/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-05)` and `NotImplementedYetException`.
-
-## Folder layout
-
-```
-fr05_felling_permit/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/licence-permit/fr-05-felling-permit` works against your endpoints.
+- **BR-01** permit quota: the amendment never goes below the felled volume
+- **BR-02** protected species: `businessrules/br02_protected_species/ProtectedSpeciesRule.java` (checked through master data)
+- **BR-06** expired licences and permits block new work
+- **BR-07** maker-checker: `businessrules/br07_maker_checker/MakerCheckerRule.java`
+- **BR-09** no delete, adjust with a reason
+- **BR-13** volume method from master data

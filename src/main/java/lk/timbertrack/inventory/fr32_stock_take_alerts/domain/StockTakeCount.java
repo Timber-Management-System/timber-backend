@@ -35,6 +35,12 @@ public class StockTakeCount extends BaseEntity implements HasStatus {
     @Column(name = "variance_pct", precision = 5, scale = 2)
     private BigDecimal variancePct;
 
+    @Column(name = "min_threshold_m3", precision = 12, scale = 3)
+    private BigDecimal minThresholdM3;
+
+    @Column(name = "decision_reason")
+    private String decisionReason;
+
     @Column(name = "status")
     private String status;
 
@@ -95,6 +101,22 @@ public class StockTakeCount extends BaseEntity implements HasStatus {
         this.variancePct = variancePct;
     }
 
+    public BigDecimal getMinThresholdM3() {
+        return minThresholdM3;
+    }
+
+    public void setMinThresholdM3(BigDecimal minThresholdM3) {
+        this.minThresholdM3 = minThresholdM3;
+    }
+
+    public String getDecisionReason() {
+        return decisionReason;
+    }
+
+    public void setDecisionReason(String decisionReason) {
+        this.decisionReason = decisionReason;
+    }
+
     @Override
     public String getStatus() {
         return status;
@@ -129,3 +151,4 @@ public class StockTakeCount extends BaseEntity implements HasStatus {
         this.adjustmentId = adjustmentId;
     }
 }
+

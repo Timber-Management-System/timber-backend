@@ -8,4 +8,7 @@ import lk.timbertrack.licence.fr08_transport_permit.domain.TransportPermitLog;
 public interface TransportPermitLogRepository extends BaseRepository<TransportPermitLog> {
     /** Rows of one parent, oldest first. */
     List<TransportPermitLog> findByTransportPermitIdOrderByIdAsc(Long transportPermitId);
+
+    /** Active logs linked to one transport permit, oldest first. */
+    List<TransportPermitLog> findByTransportPermitIdAndActiveTrueOrderByIdAsc(Long transportPermitId);
 }

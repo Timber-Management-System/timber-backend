@@ -10,6 +10,8 @@ public record WorkerResponse(
         String fullName,
         Long teamId,
         String role,
+        String crew,
+        String site,
         BigDecimal dailyRate,
         BigDecimal overtimeRate,
         String bankName,

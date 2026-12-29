@@ -1,4 +1,3 @@
-
 package lk.timbertrack.inventory.fr34_stock_valuation;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,6 +15,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 import lk.timbertrack.core.security.AppUserDetails;
 import lk.timbertrack.core.security.AppUserDetailsService;
+import lk.timbertrack.core.time.CompanyClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -101,32 +101,55 @@ class StockValuationApiTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.snapshotDate").exists())
+                .andExpect(jsonPath("$.items").isNumber())
+                .andExpect(jsonPath("$.itemsWithoutCost").isNumber())
+                .andExpect(jsonPath("$.totalValueLkr").exists())
                 .andReturn();
 
-        JsonNode snapshots = json.readTree(
+        JsonNode summary = json.readTree(
                 postResult.getResponse().getContentAsString());
 
-        JsonNode createdSnapshot = null;
+        assertThat(summary.get("items").asLong()).isGreaterThan(0);
 
-        for (JsonNode snapshot : snapshots) {
-            if (snapshot.get("itemId").asLong() == itemId) {
-                createdSnapshot = snapshot;
-                break;
-            }
-        }
+        Long snapshotId = jdbc.queryForObject("""
+                SELECT id
+                FROM inventory.stock_valuation_snapshots
+                WHERE snapshot_date = ? AND item_id = ?
+                """,
+                Long.class,
+                CompanyClock.today(),
+                itemId);
 
-        assertThat(createdSnapshot).isNotNull();
+        assertThat(snapshotId).isNotNull();
 
-        long snapshotId = createdSnapshot.get("id").asLong();
+        BigDecimal quantity = jdbc.queryForObject("""
+                SELECT quantity_m3
+                FROM inventory.stock_valuation_snapshots
+                WHERE id = ?
+                """,
+                BigDecimal.class,
+                snapshotId);
 
-        assertThat(createdSnapshot.get("quantityM3").decimalValue())
-                .isEqualByComparingTo("12.500");
+        BigDecimal unitCost = jdbc.queryForObject("""
+                SELECT unit_cost
+                FROM inventory.stock_valuation_snapshots
+                WHERE id = ?
+                """,
+                BigDecimal.class,
+                snapshotId);
 
-        assertThat(createdSnapshot.get("unitCost").decimalValue())
-                .isEqualByComparingTo("250.00");
+        BigDecimal value = jdbc.queryForObject("""
+                SELECT value_lkr
+                FROM inventory.stock_valuation_snapshots
+                WHERE id = ?
+                """,
+                BigDecimal.class,
+                snapshotId);
 
-        assertThat(createdSnapshot.get("valueLkr").decimalValue())
-                .isEqualByComparingTo("3125.00");
+        assertThat(quantity).isEqualByComparingTo("12.500");
+        assertThat(unitCost).isEqualByComparingTo("250.00");
+        assertThat(value).isEqualByComparingTo("3125.00");
 
         mvc.perform(
                 get("/api/v1/inventory/stock-valuation")
@@ -225,27 +248,41 @@ class StockValuationApiTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itemsWithoutCost").isNumber())
                 .andReturn();
 
-        JsonNode snapshots = json.readTree(
+        JsonNode summary = json.readTree(
                 result.getResponse().getContentAsString());
 
-        JsonNode createdSnapshot = null;
+        assertThat(summary.get("itemsWithoutCost").asLong())
+                .isGreaterThanOrEqualTo(1);
 
-        for (JsonNode snapshot : snapshots) {
-            if (snapshot.get("itemId").asLong() == itemId) {
-                createdSnapshot = snapshot;
-                break;
-            }
-        }
+        JsonNode snapshot = jdbc.queryForObject("""
+                SELECT json_build_object(
+                    'unitCost', unit_cost,
+                    'valueLkr', value_lkr
+                )::text
+                FROM inventory.stock_valuation_snapshots
+                WHERE snapshot_date = ? AND item_id = ?
+                """,
+                (rs, rowNum) -> {
+                    try {
+                        return json.readTree(rs.getString(1));
+                    } catch (Exception ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                },
+                CompanyClock.today(),
+                itemId);
 
-        assertThat(createdSnapshot).isNotNull();
-        assertThat(createdSnapshot.hasNonNull("unitCost")).isFalse();
-        assertThat(createdSnapshot.hasNonNull("valueLkr")).isFalse();
+        assertThat(snapshot).isNotNull();
+        assertThat(snapshot.get("unitCost").isNull()).isTrue();
+        assertThat(snapshot.get("valueLkr").decimalValue())
+                .isEqualByComparingTo("0.00");
     }
 
     @Test
-    void repeatedSnapshotRequestDoesNotCreateDuplicateRows() throws Exception {
+    void repeatedSnapshotRequestRefreshesExistingRow() throws Exception {
 
         String itemCode = "FR34-DUP-" +
                 UUID.randomUUID().toString().substring(0, 8);
@@ -273,12 +310,62 @@ class StockValuationApiTest {
         Integer count = jdbc.queryForObject("""
                 SELECT COUNT(*)
                 FROM inventory.stock_valuation_snapshots
-                WHERE snapshot_date = CURRENT_DATE
+                WHERE snapshot_date = ?
                   AND item_id = ?
                 """,
                 Integer.class,
+                CompanyClock.today(),
                 itemId);
 
         assertThat(count).isEqualTo(1);
+
+        jdbc.update("""
+                UPDATE inventory.stock_items
+                SET on_hand_m3 = ?, unit_cost = ?
+                WHERE id = ?
+                """,
+                new BigDecimal("4.000"),
+                new BigDecimal("125.00"),
+                itemId);
+
+        mvc.perform(
+                post("/api/v1/inventory/stock-valuation/snapshots")
+                        .with(user(maker))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+
+        Integer updatedCount = jdbc.queryForObject("""
+                SELECT COUNT(*)
+                FROM inventory.stock_valuation_snapshots
+                WHERE snapshot_date = ?
+                  AND item_id = ?
+                """,
+                Integer.class,
+                CompanyClock.today(),
+                itemId);
+
+        assertThat(updatedCount).isEqualTo(1);
+
+        BigDecimal updatedQuantity = jdbc.queryForObject("""
+                SELECT quantity_m3
+                FROM inventory.stock_valuation_snapshots
+                WHERE snapshot_date = ? AND item_id = ?
+                """,
+                BigDecimal.class,
+                CompanyClock.today(),
+                itemId);
+
+        BigDecimal updatedValue = jdbc.queryForObject("""
+                SELECT value_lkr
+                FROM inventory.stock_valuation_snapshots
+                WHERE snapshot_date = ? AND item_id = ?
+                """,
+                BigDecimal.class,
+                CompanyClock.today(),
+                itemId);
+
+        assertThat(updatedQuantity).isEqualByComparingTo("4.000");
+        assertThat(updatedValue).isEqualByComparingTo("500.00");
     }
 }

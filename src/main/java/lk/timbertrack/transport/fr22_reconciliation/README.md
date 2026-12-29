@@ -42,10 +42,10 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/ReconciliationService.java` → `beforeCreate`: On create: BR-11 TransportToleranceRule decides MATCHED or FLAGGED from expected_m3 and received_m3 (default tolerance 2%).
-- [ ] `service/ReconciliationService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/ReconciliationService.java` → `approve`: call BR-07, BR-11 before the status changes. Accept a flagged difference with a reason. BR-07: approver must not be the maker.
-- [ ] Tests: add `src/test/java/lk/timbertrack/transport/fr22_reconciliation/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/ReconciliationService.java` → `beforeCreate`: On create: BR-11 TransportToleranceRule decides MATCHED or FLAGGED from expected_m3 and received_m3 (default tolerance 2%).
+- [x] `service/ReconciliationService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/ReconciliationService.java` → `approve`: call BR-07, BR-11 before the status changes. Accept a flagged difference with a reason. BR-07: approver must not be the maker.
+- [x] Tests: add `src/test/java/lk/timbertrack/transport/fr22_reconciliation/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-22)` and `NotImplementedYetException`.
 

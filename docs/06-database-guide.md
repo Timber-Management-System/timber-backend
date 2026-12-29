@@ -107,7 +107,7 @@ docker compose -f compose.dev.yml exec postgres psql -U postgres -d timbertrack
 \d+ felling.work_orders   -- columns of a table
 ```
 
-Or connect any SQL tool (DBeaver, pgAdmin) to `localhost:5432`, database `timbertrack`, user `timber_app`.
+Or connect any SQL tool (DBeaver, pgAdmin) to `localhost:5432` (or your `DB_PORT`), database `timbertrack`, user `timber_app`.
 
 ## Table owners
 

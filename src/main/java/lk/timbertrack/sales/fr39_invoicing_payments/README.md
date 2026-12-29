@@ -7,85 +7,73 @@
 | Frontend folder | `src/modules/sales/fr-39-invoicing-payments` in timber-frontend |
 | Branch | `feature/fr-39-invoicing-payments` |
 | Owner (week plan) | D19 |
-| Permission area | `INVOICES_PAYMENTS` |
+| Permission areas | `INVOICES_PAYMENTS`, `CUSTOMERS_SALES` |
 
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
+Invoices are generated from orders (sequence diagram H), payments are recorded and allocated to invoices (diagram J),
+and every sales screen reads one **customer ledger** so they all show the same balances.
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+"Either" = the user needs the permission on `INVOICES_PAYMENTS` **or** on `CUSTOMERS_SALES` (sales officers and
+accountants both raise invoices and take payments, as on the frontend). The check is `service/SalesAccess.requireAny`.
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/sales/invoices | INVOICES_PAYMENTS.READ | Works | List sales.invoices (paging, filters, sort, q) |
-| GET | /api/v1/sales/invoices/{id} | INVOICES_PAYMENTS.READ | Works | Get one row |
-| POST | /api/v1/sales/invoices | INVOICES_PAYMENTS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/sales/invoices/{id} | INVOICES_PAYMENTS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/sales/invoices/{id}/issue | INVOICES_PAYMENTS.APPROVE | Works + TODO checks | DRAFT → ISSUED. Issue the invoice (totals become read-only). |
-| POST | /api/v1/sales/invoices/{id}/void | INVOICES_PAYMENTS.APPROVE | Works + TODO checks | DRAFT/ISSUED → VOID. Void with a reason (store it in void_reason). BR-09: never delete; use a credit note for issued invoices. |
-| GET | /api/v1/sales/invoices/{id}/lines | INVOICES_PAYMENTS.READ | Works | List sales.invoice_lines |
-| POST | /api/v1/sales/invoices/{id}/lines | INVOICES_PAYMENTS.UPDATE | Works + TODO checks | Add a sales.invoice_lines row |
-| GET | /api/v1/sales/payments | INVOICES_PAYMENTS.READ | Works | List sales.payments (paging, filters, sort, q) |
-| GET | /api/v1/sales/payments/{id} | INVOICES_PAYMENTS.READ | Works | Get one row |
-| POST | /api/v1/sales/payments | INVOICES_PAYMENTS.CREATE | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/sales/payments/{id} | INVOICES_PAYMENTS.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/sales/payments/{id}/clear | INVOICES_PAYMENTS.APPROVE | Works + TODO checks | PENDING_CLEARANCE → CLEARED. Mark the payment cleared by the bank. |
-| POST | /api/v1/sales/payments/{id}/bounce | INVOICES_PAYMENTS.APPROVE | Works + TODO checks | PENDING_CLEARANCE/CLEARED → BOUNCED. Mark bounced and reverse its allocations. |
-| GET | /api/v1/sales/payments/{id}/allocations | INVOICES_PAYMENTS.READ | Works | List sales.payment_allocations |
-| POST | /api/v1/sales/payments/{id}/allocations | INVOICES_PAYMENTS.UPDATE | Works + TODO checks | Add a sales.payment_allocations row |
-| GET | /api/v1/sales/ledger | INVOICES_PAYMENTS.READ | 501 TODO | Customer ledger: invoices, payments, credit notes and running balance. |
-| GET | /api/v1/sales/invoices/{id}/pdf | INVOICES_PAYMENTS.READ | 501 TODO | Printable invoice (PDF). |
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/sales/ledger | either READ | The customer ledger: customers, invoices with lines, payments with allocations, credit notes, orders with deliveries, credit overrides, cases |
+| GET | /api/v1/sales/invoices/vat-rate | either READ | `{ "vatRatePct": 18 }` from the `finance` settings section |
+| GET | /api/v1/sales/invoices/{id} | either READ | One invoice (ledger shape) |
+| POST | /api/v1/sales/invoices | either CREATE | Generate an invoice (`customerCode`, `orderRef`, `issueDate`, `lines`, `issue`). `issue: true` issues it at once |
+| POST | /api/v1/sales/invoices/{id}/issue | either CREATE | DRAFT → ISSUED, dated today, due after the customer's payment terms |
+| POST | /api/v1/sales/invoices/{id}/void | INVOICES_PAYMENTS.APPROVE | → VOID with `reason` (BR-09, 10+ characters) |
+| GET | /api/v1/sales/payments/{id} | either READ | One payment (receipt) |
+| POST | /api/v1/sales/payments | either CREATE | Record a payment and allocate it (`customerCode`, `date`, `amount`, `method`, `reference`, `allocations`) |
+| POST | /api/v1/sales/payments/{id}/clear | INVOICES_PAYMENTS.UPDATE | Cheque PENDING_CLEARANCE → CLEARED |
+| POST | /api/v1/sales/payments/{id}/bounce | INVOICES_PAYMENTS.UPDATE | Cheque PENDING_CLEARANCE → BOUNCED (the invoices stay open) |
 
-## Tables owned by this FR
+There is no PDF endpoint: the frontend prints the invoice document page (S-10.x) itself.
 
-| Table | Entity | File |
-| --- | --- | --- |
-| `sales.invoices` | `Invoice` | `domain/Invoice.java` |
-| `sales.invoice_lines` | `InvoiceLine` | `domain/InvoiceLine.java` |
-| `sales.payments` | `Payment` | `domain/Payment.java` |
-| `sales.payment_allocations` | `PaymentAllocation` | `domain/PaymentAllocation.java` |
+## Rules
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__sales_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+- An invoice is made from an order that is READY, DISPATCHED or DELIVERED, belongs to the same customer, and has no other
+  invoice that is not void (`ORDER_NOT_READY`, `ORDER_CUSTOMER_MISMATCH`, `ORDER_ALREADY_INVOICED`; a unique index backs
+  the last one). An invoice without an order is allowed (manual invoice).
+- The invoice date is not in the future and not more than a year ago. Due date = issue date + the customer's payment
+  terms (30 days when none are set). VAT % = `admin.system_settings` section `finance`, `vatRatePct` (18 by default),
+  stored on the invoice so later rate changes don't touch it. Totals are worked out like the frontend's `invoiceTotals`.
+- **BR-09**: invoices and payments are never deleted. An issued invoice is not edited: it is voided (only when no live
+  payment and no credit note is against it, `HAS_PAYMENTS` / `HAS_CREDIT_NOTES`) or corrected with a credit note (FR-41).
+- Payments: anything but cash needs a `reference`; allocations of 0 are skipped; the total allocated is not more than the
+  amount (`OVER_ALLOCATED`); each allocation is to an ISSUED invoice of the same customer and not more than it still owes
+  (`ALLOCATION_EXCEEDS_BALANCE`). What is still owed counts cleared **and pending** cheques, so one invoice can't be paid
+  twice while a cheque is clearing. The rest of a payment stays on the customer's account (`unallocated`).
+- Cheques start PENDING_CLEARANCE; everything else is CLEARED at once. Only cleared payments count in the ledger's
+  balances and in `invoices.paid_total` (kept up to date for reports).
+- Every change is in the audit log (CREATE, ISSUE, VOID, CLEAR, BOUNCE).
 
-## Business rules
+Error codes (`service/InvoicingErrorCode`, shown by the frontend as `invoicing.errors.<code>`): UNKNOWN_CUSTOMER,
+UNKNOWN_ORDER, ORDER_CUSTOMER_MISMATCH, ORDER_NOT_READY, ORDER_ALREADY_INVOICED, INVALID_INPUT, NOT_EDITABLE,
+REASON_REQUIRED, HAS_PAYMENTS, HAS_CREDIT_NOTES, REFERENCE_REQUIRED, OVER_ALLOCATED, ALLOCATION_EXCEEDS_BALANCE.
+`details.field` names the form field where there is one.
 
-- **BR-07** the person who created a record cannot approve it: `businessrules/br07_maker_checker/MakerCheckerRule.java`
-- **BR-09** nothing is deleted: cancel, void, deactivate or adjust instead: `businessrules/br09_no_delete/NoDeletePolicy.java`
+## For other FRs
 
-Call the rule class from your service. Never copy its logic.
+- `SalesLedgerService` builds the ledger (`SalesLedgerView`, the frontend's `SalesLedger`). FR-40, FR-41 and FR-42 use
+  it and its `customerRef(code)`; FR-42 calls `ledger(customerId)` for one customer's portal.
+- Orders, dispatches and customers are read from the FR-35, FR-36 and FR-38 tables by SQL. Orders in DRAFT are left out.
+- `SalesAccess.requireAny(...)` is the "either permission" check for the shared sales screens.
 
-## Your TODO list
+## Tables
 
-- [ ] `service/InvoiceService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/InvoiceService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/InvoiceService.java` → `issue`: Issue the invoice (totals become read-only).
-- [ ] `service/InvoiceService.java` → `void`: call BR-09 before the status changes. Void with a reason (store it in void_reason). BR-09: never delete; use a credit note for issued invoices.
-- [ ] `service/InvoiceService.java` → `addInvoiceLine`: check the parent status allows new lines.
-- [ ] `service/PaymentService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/PaymentService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/PaymentService.java` → `clear`: Mark the payment cleared by the bank.
-- [ ] `service/PaymentService.java` → `bounce`: Mark bounced and reverse its allocations.
-- [ ] `service/PaymentService.java` → `addPaymentAllocation`: check the parent status allows new allocations.
-- [ ] `service/InvoicingPaymentsExtrasService.java` → `ledger` (now 501): Customer ledger: invoices, payments, credit notes and running balance. Replace `JsonNode` with a DTO record.
-- [ ] `service/InvoicingPaymentsExtrasService.java` → `invoicePdf` (now 501): Printable invoice (PDF). Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/sales/fr39_invoicing_payments/` tests for every endpoint you finish (see docs/08-testing.md).
+| Table | Notes |
+| --- | --- |
+| `sales.invoices` | `tax_rate`, `issued_at/by`, `voided_at/by` added (V2026_12_16_1100) |
+| `sales.invoice_lines` | `description`, `species_name` added |
+| `sales.payments` | `cleared_at/by`, `bounced_at/by` added; method and reference checks |
+| `sales.payment_allocations` | one row per payment and invoice |
 
-Find every place quickly: search the package for `TODO(FR-39)` and `NotImplementedYetException`.
+The JPA entities in `domain/` and the repositories are kept for reference; the services use SQL.
 
-## Folder layout
+## Tests
 
-```
-fr39_invoicing_payments/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/sales/fr-39-invoicing-payments` works against your endpoints.
+`src/test/java/lk/timbertrack/sales/fr39_invoicing_payments/InvoicingIntegrationTest.java`: invoice an order, issue it,
+the allocation rules, a cheque that clears and one that bounces, void with a reason, permissions.

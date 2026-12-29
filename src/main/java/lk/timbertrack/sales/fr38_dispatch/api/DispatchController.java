@@ -18,6 +18,7 @@ import lk.timbertrack.sales.fr38_dispatch.api.dto.DispatchLineResponse;
 import lk.timbertrack.sales.fr38_dispatch.api.dto.DispatchRequest;
 import lk.timbertrack.sales.fr38_dispatch.api.dto.DispatchResponse;
 import lk.timbertrack.sales.fr38_dispatch.service.DispatchService;
+import lk.timbertrack.sales.fr38_dispatch.service.DispatchDeskService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
@@ -42,8 +43,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class DispatchController {
 
     private final DispatchService service;
+    private final DispatchDeskService desk;
 
-    public DispatchController(DispatchService service) {
+    public DispatchController(DispatchService service, DispatchDeskService desk) {
+        this.desk = desk;
         this.service = service;
     }
 
@@ -80,7 +83,8 @@ public class DispatchController {
     @RequirePermission(area = Area.CUSTOMERS_SALES, action = Action.UPDATE)
     @Operation(summary = "Load and leave: BR-05 stock available, BR-08 credit OK, post an OUT movement per line")
     public DispatchResponse dispatch(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.dispatch(id, body);
+        desk.dispatchStored(id);
+        return service.get(id);
     }
 
     @PostMapping("/{id}/deliver")

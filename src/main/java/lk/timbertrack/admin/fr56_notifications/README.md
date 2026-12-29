@@ -13,24 +13,34 @@ Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.m
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+All endpoints work on the signed-in user's own data only (SDD 10.3 "own", SEC-10). Frontend: `src/modules/audit-admin/fr-56-notifications`.
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/notifications | signed in | Works | List admin.notifications (paging, filters, sort, q) |
-| GET | /api/v1/notifications/{id} | signed in | Works | Get one row |
-| POST | /api/v1/notifications/{id}/read | signed in | 501 TODO | Mark one notification as read (set read_at). |
-| GET | /api/v1/notifications/preferences | signed in | Works | List admin.notification_preferences (paging, filters, sort, q) |
-| GET | /api/v1/notifications/preferences/{id} | signed in | Works | Get one row |
-| POST | /api/v1/notifications/preferences | signed in | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/notifications/preferences/{id} | signed in | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| GET | /api/v1/notifications/quiet-hours | signed in | Works | List admin.quiet_hours (paging, filters, sort, q) |
-| GET | /api/v1/notifications/quiet-hours/{id} | signed in | Works | Get one row |
-| POST | /api/v1/notifications/quiet-hours | signed in | Works + TODO checks | Create (beforeCreate hook) |
-| PUT | /api/v1/notifications/quiet-hours/{id} | signed in | Works + TODO checks | Partial update with version (beforeUpdate hook) |
-| POST | /api/v1/notifications/read-all | signed in | 501 TODO | Mark all of the current user's notifications as read. |
-| GET | /api/v1/notifications/unread-count | signed in | 501 TODO | Number of unread notifications for the bell icon. |
+| Method | Path | State | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/notifications | Done | My notifications, newest first; filters `unread=true`, `module` (FR-56.2) |
+| GET | /api/v1/notifications/{id} | Done | One of mine (404 for anyone else's) |
+| POST | /api/v1/notifications/read | Done | `{"ids": [...]}` or `{"ids": "all"}`; returns the unread count |
+| POST | /api/v1/notifications/{id}/read, /read-all | Done | Same, for one or all |
+| POST | /api/v1/notifications/clear | Done | Hides all of mine (cleared_at); rows stay (BR-09) |
+| GET | /api/v1/notifications/unread-count | Done | The bell badge |
+| GET | /api/v1/notifications/menu-counts | Done | Sidebar badges by menu id, only for areas I may read (FR-56.3) |
+| GET, PUT | /api/v1/notifications/preferences/me | Done | Channels per event (in-app, e-mail, SMS) and quiet hours (FR-56.4) |
+
+## Raising a notification from another module
+
+Inject `NotificationService` and call it inside your transaction:
+
+```java
+notifications.notifyRoles("permit-expiry", "Permit FP-2026-014 expires in 7 days", "Renew it before 2026-12-22.",
+        "/licence-permit/expiry-alerts", "licence.felling_permits", permitId);
+notifications.notifyUsers("approval-waiting", List.of(requesterId), title, message, link, sourceType, sourceId);
+```
+
+- Receivers: every ACTIVE user whose role is listed for the event in `service/NotificationEvents.java` (same list as the
+  frontend `notification.schema.ts`), or the given users.
+- Each user's choices apply; critical events always appear in the app and ignore quiet hours.
+- E-mail (FR-56.5) goes out after the commit; `email_status` becomes SENT or FAILED. SMS (FR-56.6) waits for an approved provider.
+- New event type: add it to `NotificationEvents` and to the frontend list.
 
 ## Tables owned by this FR
 
@@ -49,18 +59,10 @@ No business rule is owned by this FR.
 
 Call the rule class from your service. Never copy its logic.
 
-## Your TODO list
+## Status
 
-- [ ] `service/NotificationService.java` → `read` (now 501): Mark one notification as read (set read_at).
-- [ ] `service/NotificationPreferenceService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/NotificationPreferenceService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/QuietHoursService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/QuietHoursService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/NotificationsExtrasService.java` → `readAll` (now 501): Mark all of the current user's notifications as read. Replace `JsonNode` with a DTO record.
-- [ ] `service/NotificationsExtrasService.java` → `unreadCount` (now 501): Number of unread notifications for the bell icon. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/admin/fr56_notifications/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-56)` and `NotImplementedYetException`.
+Done, with tests in `src/test/java/lk/timbertrack/admin/fr56_notifications/`. Migration `V2026_12_15_1100__fr56_notification_channels.sql`
+adds `cleared_at`, `email_status` and the SMS choice. Open: SMS provider (PDD 14.1).
 
 ## Folder layout
 

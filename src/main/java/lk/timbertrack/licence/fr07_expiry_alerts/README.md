@@ -9,54 +9,36 @@
 | Owner (week plan) | D04 |
 | Permission area | `LICENCES_PERMITS` |
 
-Read [docs/16-developer-guide.md](../../../../../../../docs/16-developer-guide.md) (step-by-step guide) first if this is your first FR.
+Contract: the frontend's `docs/api/fr-06-fr-07-proposed-contract.md`; reference implementation `utils/alert-server.ts`.
 
 ## Endpoints
 
-"Works" = already runs end to end (try it in Swagger UI). "Works + TODO checks" = runs, but the business checks marked TODO
-are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you build it.
+| Method | Path | Action | What it does |
+| --- | --- | --- | --- |
+| GET | /api/v1/licence-permit/expiry/documents | READ | Company licences, felling permits and transport permits with issue and expiry dates |
+| GET | /api/v1/licence-permit/expiry/alerts | READ | Every alert ever raised, newest first; `open=true` for the unacknowledged ones |
+| POST | /api/v1/licence-permit/expiry/alerts/{id}/acknowledge | UPDATE | Acknowledge; idempotent (the first person and time stay) |
 
-| Method | Path | Permission | State | What it does |
-| --- | --- | --- | --- | --- |
-| GET | /api/v1/licence-permit/expiry | LICENCES_PERMITS.READ | Works | List licence.expiry_alerts (paging, filters, sort, q) |
-| GET | /api/v1/licence-permit/expiry/{id} | LICENCES_PERMITS.READ | Works | Get one row |
-| POST | /api/v1/licence-permit/expiry/{id}/acknowledge | LICENCES_PERMITS.UPDATE | 501 TODO | Acknowledge an alert (set acknowledged_by to the current user). |
+## The daily job
 
-## Tables owned by this FR
+`ExpiryAlertJob` runs at 06:00 Asia/Colombo (`timbertrack.jobs.expiry-alert.cron`), with ShedLock.
+
+1. Watched: ACTIVE company licences, ACTIVE or SUSPENDED felling permits, ACTIVE or IN_TRANSIT transport permits.
+2. `days = expiresOn - today` in Colombo days. A document is valid THROUGH its expiry date.
+3. Band: 7 days or fewer (`critical`), 14 (`urgent`), 30 (`notice`), or EXPIRED once the date has passed (`expired`).
+4. One alert per document, per expiry date, per band (unique constraint, `ON CONFLICT DO NOTHING`): safe to re-run.
+   A missed run does not back-fill older bands. A renewal (new expiry date) starts a new cycle.
+5. Each new alert sends the `permit-expiry` notification (FR-56) and records `notificationStatus` SENT or FAILED.
+6. Alerts are never deleted. Acknowledging is stored and shared by everyone.
+
+## Tables
 
 | Table | Entity | File |
 | --- | --- | --- |
 | `licence.expiry_alerts` | `ExpiryAlert` | `domain/ExpiryAlert.java` |
 
-The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__licence_tables.sql`.
-Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.
+`threshold_days` is 30, 14, 7, or -1 for EXPIRED. Columns added in `V2026_12_15_1400__fr07_expiry_alert_fields.sql`.
 
 ## Business rules
 
-- **BR-06** expired or suspended licences and permits block new work: `businessrules/br06_expired_licence_block/ExpiredLicenceBlockRule.java`
-
-Call the rule class from your service. Never copy its logic.
-
-## Your TODO list
-
-- [ ] `service/ExpiryAlertService.java` → `acknowledge` (now 501): Acknowledge an alert (set acknowledged_by to the current user).
-- [ ] `service/ExpiryAlertJob.java`: Every morning: find licences, felling permits, transport permits, permit documents, vehicle insurance and driver licences that expire in 30, 14, 7 or 0 days; insert one expiry_alerts row per (document, threshold) with ON CONFLICT DO NOTHING; create a notification for each new row.
-- [ ] Tests: add `src/test/java/lk/timbertrack/licence/fr07_expiry_alerts/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-07)` and `NotImplementedYetException`.
-
-## Folder layout
-
-```
-fr07_expiry_alerts/
-├── api/          controllers (HTTP only) and api/dto (request and response records)
-├── service/      business logic, mappers, scheduled job
-├── domain/       JPA entities (one per table this FR owns)
-└── repository/   Spring Data repositories (only services use them)
-```
-
-## Done when
-
-- Every TODO above is ticked, and no `NotImplementedYetException` is left in this package.
-- `./mvnw verify` passes, with tests for the happy path and each error case.
-- The frontend screen in `src/modules/licence-permit/fr-07-expiry-alerts` works against your endpoints.
+- **BR-06** expired licences and permits block new work: the alerts give people time to renew before that happens.

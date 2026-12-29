@@ -12,6 +12,7 @@ public record GoodsReceivedResponse(
         LocalDate receivedOn,
         Long receivedBy,
         String status,
+        String deliveryRef,
         String notes,
         Long version,
         Instant createdAt,

@@ -1,104 +1,85 @@
 package lk.timbertrack.inventory.fr34_stock_valuation.service;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 
-import lk.timbertrack.core.web.PageQuery;
-import lk.timbertrack.core.web.PageResponse;
-import lk.timbertrack.inventory.fr29_stock_overview.api.dto.StockItemResponse;
-import lk.timbertrack.inventory.fr29_stock_overview.service.StockItemService;
-import lk.timbertrack.inventory.fr34_stock_valuation.api.dto.StockValuationRequest;
-import lk.timbertrack.inventory.fr34_stock_valuation.api.dto.StockValuationResponse;
-import lk.timbertrack.inventory.fr34_stock_valuation.repository.StockValuationSnapshotRepository;
+import lk.timbertrack.core.audit.AuditService;
+import lk.timbertrack.core.security.CurrentUser;
+import lk.timbertrack.core.time.CompanyClock;
+import lk.timbertrack.inventory.fr34_stock_valuation.api.dto.SnapshotView;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * FR-34: Stores one stock valuation snapshot per stock item and business day.
+ * Repeated requests on the same day refresh the existing snapshots.
+ */
 @Service
 public class StockValuationExtrasService {
 
-    private final StockItemService stockItemService;
-    private final StockValuationService stockValuationService;
-    private final StockValuationSnapshotRepository repository;
+    private final JdbcTemplate jdbc;
+    private final AuditService audit;
 
     public StockValuationExtrasService(
-            StockItemService stockItemService,
-            StockValuationService stockValuationService,
-            StockValuationSnapshotRepository repository) {
-
-        this.stockItemService = stockItemService;
-        this.stockValuationService = stockValuationService;
-        this.repository = repository;
+            JdbcTemplate jdbc,
+            AuditService audit) {
+        this.jdbc = jdbc;
+        this.audit = audit;
     }
 
-    /**
-     * POST /inventory/stock-valuation/snapshots
-     * Creates today's stock valuation snapshots.
-     */
     @Transactional
-    public List<StockValuationResponse> takeSnapshot() {
+    public SnapshotView takeSnapshot() {
 
-        LocalDate snapshotDate = LocalDate.now();
+        LocalDate today = CompanyClock.today();
+        Long user = CurrentUser.idOrNull();
 
-        List<StockValuationResponse> createdSnapshots = new ArrayList<>();
+        jdbc.update("""
+                INSERT INTO inventory.stock_valuation_snapshots
+                    (snapshot_date, item_id, location_id, quantity_m3,
+                     unit_cost, value_lkr, created_by, updated_by)
+                SELECT
+                    ?, id, location_id, on_hand_m3,
+                    unit_cost,
+                    round(on_hand_m3 * COALESCE(unit_cost, 0), 2),
+                    ?, ?
+                FROM inventory.stock_items
+                ON CONFLICT (snapshot_date, item_id)
+                DO UPDATE SET
+                    location_id = EXCLUDED.location_id,
+                    quantity_m3 = EXCLUDED.quantity_m3,
+                    unit_cost = EXCLUDED.unit_cost,
+                    value_lkr = EXCLUDED.value_lkr,
+                    updated_at = now(),
+                    updated_by = EXCLUDED.updated_by,
+                    version = inventory.stock_valuation_snapshots.version + 1
+                """, today, user, user);
 
-        int pageNumber = 1;
+        SnapshotView view = jdbc.queryForObject("""
+                SELECT
+                    count(*),
+                    count(*) FILTER (WHERE unit_cost IS NULL),
+                    COALESCE(sum(value_lkr), 0)
+                FROM inventory.stock_valuation_snapshots
+                WHERE snapshot_date = ?
+                """,
+                (rs, rowNum) -> new SnapshotView(
+                        today,
+                        rs.getLong(1),
+                        rs.getLong(2),
+                        rs.getBigDecimal(3)
+                ),
+                today
+        );
 
-        while (true) {
+        audit.record(
+                "SNAPSHOT",
+                "inventory.stock_valuation_snapshots",
+                null,
+                null,
+                view
+        );
 
-            PageQuery query = new PageQuery(
-                    pageNumber,
-                    PageQuery.MAX_SIZE,
-                    null,
-                    null
-            );
-
-            PageResponse<StockItemResponse> stockPage =
-                    stockItemService.list(query, Map.of());
-
-            for (StockItemResponse item : stockPage.items()) {
-
-                if (repository.existsBySnapshotDateAndItemId(
-                        snapshotDate, item.id())) {
-                    continue;
-                }
-
-                BigDecimal quantity = item.onHandM3();
-                BigDecimal unitCost = item.unitCost();
-
-                BigDecimal value = unitCost == null
-                        ? null
-                        : quantity.multiply(unitCost)
-                                .setScale(2, RoundingMode.HALF_UP);
-
-                StockValuationRequest request = new StockValuationRequest(
-                        snapshotDate,
-                        item.id(),
-                        item.locationId(),
-                        quantity,
-                        unitCost,
-                        value,
-                        null
-                );
-
-                StockValuationResponse response =
-                        stockValuationService.create(request);
-
-                createdSnapshots.add(response);
-            }
-
-            if (pageNumber * stockPage.pageSize()
-                    >= stockPage.totalItems()) {
-                break;
-            }
-
-            pageNumber++;
-        }
-
-        return createdSnapshots;
+        return view;
     }
 }

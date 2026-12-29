@@ -23,7 +23,7 @@ are still yours to add. "501 TODO" = returns `501 NOT_IMPLEMENTED` until you bui
 | POST | /api/v1/felling/logs | TREES_FELLING.CREATE | Works + TODO checks | Create (beforeCreate hook) |
 | PUT | /api/v1/felling/logs/{id} | TREES_FELLING.UPDATE | Works + TODO checks | Partial update with version (beforeUpdate hook) |
 | POST | /api/v1/felling/logs/{id}/void | TREES_FELLING.APPROVE | Works + TODO checks | ACTIVE → VOIDED. Void a wrongly tagged log (BR-09: never delete). |
-| GET | /api/v1/felling/logs/{id}/label | TREES_FELLING.READ | 501 TODO | Printable QR label (PDF) for one log tag. Use OpenPDF. |
+| GET | /api/v1/felling/logs/{id}/label | TREES_FELLING.READ | Works | Printable QR label (PDF) for one log tag. Use OpenPDF. |
 
 ## Tables owned by this FR
 
@@ -47,7 +47,7 @@ Call the rule class from your service. Never copy its logic.
 - [ ] `service/TimberLogService.java` → `beforeCreate`: On create: BR-03 felled_tree_id is required (LogTraceabilityRule); BR-13 compute volume_m3 with VolumeCalculator using the APPROVED volume settings; BR-15 check the bark basis.
 - [ ] `service/TimberLogService.java` → `beforeUpdate`: block changes the current status does not allow.
 - [ ] `service/TimberLogService.java` → `void`: Void a wrongly tagged log (BR-09: never delete).
-- [ ] `service/LogTagsExtrasService.java` → `label` (now 501): Printable QR label (PDF) for one log tag. Use OpenPDF. Replace `JsonNode` with a DTO record.
+- [x] `service/LogTagsExtrasService.java` → `label`: Printable QR label (PDF) for one log tag. Use OpenPDF. Replace `JsonNode` with a DTO record.
 - [ ] Tests: add `src/test/java/lk/timbertrack/felling/fr17_log_tags/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-17)` and `NotImplementedYetException`.

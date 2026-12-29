@@ -11,8 +11,11 @@ spring:
     port: ${MAIL_PORT:1025}
 
 timbertrack:
+  cors:
+    # Dev only: a frontend on any localhost port may call the API (TT_CORS_ALLOWED_ORIGINS still applies elsewhere).
+    allow-localhost: true
   dev:
-    # A first admin user is created on start-up if there is none. Change the password in .env.
+    # The dev accounts (core/dev/DevDataSeeder, docs/17-dev-accounts.md) use this password. Change it in .env.
     admin-password: ${TT_DEV_ADMIN_PASSWORD:Dev-Admin-Password-2026}
 
 logging:

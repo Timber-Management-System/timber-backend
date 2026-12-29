@@ -34,6 +34,9 @@ public class GoodsReceived extends BaseEntity implements HasStatus {
     @Column(name = "status", nullable = false)
     private String status = "DRAFT";
 
+    @Column(name = "delivery_ref")
+    private String deliveryRef;
+
     @Column(name = "notes")
     private String notes;
 
@@ -85,6 +88,14 @@ public class GoodsReceived extends BaseEntity implements HasStatus {
     @Override
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getDeliveryRef() {
+        return deliveryRef;
+    }
+
+    public void setDeliveryRef(String deliveryRef) {
+        this.deliveryRef = deliveryRef;
     }
 
     public String getNotes() {

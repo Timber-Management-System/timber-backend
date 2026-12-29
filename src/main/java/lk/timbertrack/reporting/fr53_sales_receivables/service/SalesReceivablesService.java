@@ -1,23 +1,26 @@
 package lk.timbertrack.reporting.fr53_sales_receivables.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import lk.timbertrack.core.error.NotImplementedYetException;
-import java.util.Map;
+import lk.timbertrack.sales.fr39_invoicing_payments.api.dto.SalesLedgerView;
+import lk.timbertrack.sales.fr39_invoicing_payments.service.SalesLedgerService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * FR-53 Sales and receivables report: endpoints that are not plain create / read / update.
- * Each method is a TODO for the FR-53 developer. Read README.md in this folder first.
+ * FR-53 Sales and receivables report. It reads the same customer ledger as invoicing (FR-39) and credit control
+ * (FR-40), so every screen shows the same invoices, balances and ageing.
  */
 @Service
 public class SalesReceivablesService {
 
-    /**
-     * GET /reports/sales-receivables
-     * Sales by period and customer; receivables ageing.
-     * TODO(FR-53): replace JsonNode with a DTO record in api/dto, build the query, and remove the exception.
-     */
-    public JsonNode report(Map<String, String> params) {
-        throw new NotImplementedYetException("FR-53", "GET /reports/sales-receivables");
+    private final SalesLedgerService ledger;
+
+    public SalesReceivablesService(SalesLedgerService ledger) {
+        this.ledger = ledger;
+    }
+
+    /** The customer ledger: customers, invoices with lines, payments with allocations, credit notes and orders. */
+    @Transactional(readOnly = true)
+    public SalesLedgerView report() {
+        return ledger.ledger();
     }
 }

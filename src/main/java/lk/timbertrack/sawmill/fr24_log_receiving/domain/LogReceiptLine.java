@@ -36,6 +36,28 @@ public class LogReceiptLine extends BaseEntity {
     @Column(name = "condition")
     private String condition;
 
+    @Column(name = "voided", nullable = false)
+    private boolean voided;
+
+    @Column(name = "void_reason")
+    private String voidReason;
+
+    public boolean isVoided() {
+        return voided;
+    }
+
+    public void setVoided(boolean voided) {
+        this.voided = voided;
+    }
+
+    public String getVoidReason() {
+        return voidReason;
+    }
+
+    public void setVoidReason(String voidReason) {
+        this.voidReason = voidReason;
+    }
+
     public Long getReceiptId() {
         return receiptId;
     }

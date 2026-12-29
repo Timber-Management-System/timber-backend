@@ -1,7 +1,11 @@
 package lk.timbertrack.inventory.fr31_stock_movements.service;
 
+import java.math.BigDecimal;
 import java.util.Set;
+import lk.timbertrack.businessrules.br05_no_negative_stock.StockAvailabilityRule;
 import lk.timbertrack.core.audit.AuditService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.crud.CrudService;
 import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.core.security.CurrentUser;
@@ -27,9 +31,13 @@ public class StockAdjustmentService extends CrudService<StockAdjustment, StockAd
 
     private final ReferenceGenerator references;
 
-    public StockAdjustmentService(StockAdjustmentRepository repository, AuditService audit, ReferenceGenerator references) {
+    private final StockPosting posting;
+
+    public StockAdjustmentService(StockAdjustmentRepository repository, AuditService audit, ReferenceGenerator references,
+            StockPosting posting) {
         super(repository, audit);
         this.references = references;
+        this.posting = posting;
     }
 
     @Override
@@ -90,16 +98,27 @@ public class StockAdjustmentService extends CrudService<StockAdjustment, StockAd
      * Approve the adjustment. BR-07 maker-checker; BR-05 stock must not go negative; then post an ADJUSTMENT movement and store movement_id (BR-09: adjust, never delete).
      * Status: PENDING_APPROVAL -> APPROVED. Records approved_by / approved_at and checks BR-07 (maker cannot approve).
      */
+    /** Approval is what changes the stock: the signed quantity is posted to the line and the ledger (BR-07, BR-09). */
     @Transactional
     public StockAdjustmentResponse approve(Long id, ActionRequest body) {
-        // TODO(FR-31): call BR-05, BR-07, BR-09 here before the status changes, then add any extra checks this step needs.
-        return transition(id, body, "approve", Set.of("PENDING_APPROVAL"), "APPROVED", true, e -> { });
+        return transition(id, body, "approve", Set.of("PENDING_APPROVAL"), "APPROVED", true, this::post);
     }
 
-    /**
-     * Reject the adjustment.
-     * Status: PENDING_APPROVAL -> REJECTED.
-     */
+    private void post(StockAdjustment e) {
+        BigDecimal quantity = e.getQuantityM3();
+        if (quantity == null || quantity.signum() == 0) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "The adjustment has no quantity to apply.");
+        }
+        StockPosting.Line line = posting.lock(e.getItemId());
+        if (quantity.signum() < 0) {
+            StockAvailabilityRule.check(line.onHand(), line.reserved(), quantity.abs());
+        }
+        posting.change(line.id(), quantity);
+        boolean scrap = e.getType() != null && e.getType().startsWith("DAMAGE");
+        e.setMovementId(posting.record(line, scrap ? "SCRAP" : "ADJUST", quantity.signum(), quantity.abs(), e.getNote(),
+                e.getAdjustmentNo(), "POSTED"));
+    }
+
     @Transactional
     public StockAdjustmentResponse reject(Long id, ActionRequest body) {
         requireReason(body);

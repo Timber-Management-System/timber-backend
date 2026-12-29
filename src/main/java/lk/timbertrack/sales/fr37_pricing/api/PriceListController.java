@@ -93,4 +93,11 @@ public class PriceListController {
     public PriceListResponse reject(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
         return service.reject(id, body);
     }
+
+    @PostMapping("/{id}/retire")
+    @RequirePermission(area = Area.CUSTOMERS_SALES, action = Action.UPDATE)
+    @Operation(summary = "Take a price out of use (prices are never deleted)")
+    public PriceListResponse retire(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
+        return service.retire(id, body);
+    }
 }

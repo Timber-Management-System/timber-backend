@@ -17,7 +17,7 @@ import lk.timbertrack.core.persistence.BaseEntity;
 @Table(name = "felled_trees", schema = "felling")
 public class FelledTree extends BaseEntity {
 
-    @Column(name = "work_order_id", nullable = false)
+    @Column(name = "work_order_id")
     private Long workOrderId; // FK -> felling.work_orders
 
     @Column(name = "tree_id")

@@ -28,6 +28,12 @@ public class ProcessingInput extends BaseEntity {
     @Column(name = "issued_at")
     private Instant issuedAt;
 
+    @Column(name = "voided", nullable = false)
+    private boolean voided;
+
+    @Column(name = "allocated", nullable = false)
+    private boolean allocated;
+
     public Long getOrderId() {
         return orderId;
     }
@@ -59,4 +65,11 @@ public class ProcessingInput extends BaseEntity {
     public void setIssuedAt(Instant issuedAt) {
         this.issuedAt = issuedAt;
     }
+
+    public boolean isVoided() { return voided; }
+    public void setVoided(boolean voided) { this.voided = voided; }
+
+    public boolean isAllocated() { return allocated; }
+    public void setAllocated(boolean allocated) { this.allocated = allocated; }
+
 }

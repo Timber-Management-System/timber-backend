@@ -1,5 +1,7 @@
 # Local database and mail catcher. Start: docker compose -f compose.dev.yml up -d
 # Stop: docker compose -f compose.dev.yml down   (add -v to delete the database and start clean)
+# Host ports come from .env (DB_PORT, MAIL_PORT, MAILPIT_UI_PORT). Change them there if a port is already in use
+# on your machine, for example by a PostgreSQL you installed yourself. See docs/01-getting-started.md.
 name: timbertrack-dev
 
 services:
@@ -9,7 +11,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres_dev_password
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
@@ -22,8 +24,8 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     ports:
-      - "127.0.0.1:1025:1025"
-      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:${MAIL_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
 
 volumes:
   pgdata:

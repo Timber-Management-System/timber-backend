@@ -1,8 +1,12 @@
 package lk.timbertrack.procurement.fr44_suppliers_purchase_orders.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.crud.CrudService;
 import lk.timbertrack.core.reference.ReferenceGenerator;
 import lk.timbertrack.core.web.ActionRequest;
@@ -80,7 +84,7 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
 
     @Override
     protected void beforeCreate(PurchaseOrder e, PurchaseOrderRequest r) {
-        // TODO(FR-44): add business checks for a new row here (see README.md in this folder).
+        checkDates(e);
         if (e.getPoNo() == null) {
             e.setPoNo(references.next("PO"));
         }
@@ -88,7 +92,17 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
 
     @Override
     protected void beforeUpdate(PurchaseOrder e, PurchaseOrderRequest r) {
-        // TODO(FR-44): block changes that the current status does not allow (for example after approval).
+        if (!"DRAFT".equals(e.getStatus())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Only draft purchase orders can be updated.");
+        }
+        checkDates(e);
+    }
+
+    private static void checkDates(PurchaseOrder e) {
+        if (e.getOrderDate() != null && e.getExpectedDate() != null && e.getExpectedDate().isBefore(e.getOrderDate())) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED,
+                    "The expected delivery date cannot be before the order date.");
+        }
     }
 
     /**
@@ -97,7 +111,9 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
      */
     @Transactional
     public PurchaseOrderResponse submit(Long id, ActionRequest body) {
-        // TODO(FR-44): add any extra checks this step needs.
+        if (purchaseOrderLineRepository.findByPoIdOrderByIdAsc(id).isEmpty()) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "Add at least one line before submitting the order.");
+        }
         return transition(id, body, "submit", Set.of("DRAFT"), "PENDING", false, e -> { });
     }
 
@@ -132,14 +148,22 @@ public class PurchaseOrderService extends CrudService<PurchaseOrder, PurchaseOrd
     /** Adds one procurement.purchase_order_lines row under a purchase_orders row. */
     @Transactional
     public PurchaseOrderLineResponse addPurchaseOrderLine(Long id, PurchaseOrderLineRequest request) {
-        load(id);
-        // TODO(FR-44): check the parent's status allows new lines and apply any business rule.
+        PurchaseOrder order = load(id);
+        if (!Set.of("DRAFT", "PENDING").contains(order.getStatus())) {
+            throw new ApiException(PlatformErrorCode.DATA_CONFLICT, "Lines cannot be added to a " + order.getStatus() + " purchase order.");
+        }
         PurchaseOrderLine child = new PurchaseOrderLine();
         PurchaseOrderLineMapper.apply(request, child);
         child.setPoId(id);
         child = purchaseOrderLineRepository.saveAndFlush(child);
         PurchaseOrderLineResponse out = PurchaseOrderLineMapper.toResponse(child);
         audit.record("CREATE", "procurement.purchase_order_lines", child.getId(), null, out);
+        // The order total is the sum of its priced lines.
+        order.setTotalLkr(purchaseOrderLineRepository.findByPoIdOrderByIdAsc(id).stream()
+                .filter(line -> line.getQuantity() != null && line.getUnitPrice() != null)
+                .map(line -> line.getQuantity().multiply(line.getUnitPrice()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP));
         return out;
     }
 }

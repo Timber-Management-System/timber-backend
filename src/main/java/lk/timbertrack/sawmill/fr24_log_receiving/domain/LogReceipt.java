@@ -38,8 +38,14 @@ public class LogReceipt extends BaseEntity implements HasStatus {
     @Column(name = "total_m3", precision = 12, scale = 3)
     private BigDecimal totalM3;
 
+    @Column(name = "logs_expected")
+    private Integer logsExpected = 0;
+
+    @Column(name = "logs_rejected")
+    private Integer logsRejected = 0;
+
     @Column(name = "status", nullable = false)
-    private String status = "DRAFT";
+    private String status = "PENDING";
 
     public String getReceiptNo() {
         return receiptNo;
@@ -95,6 +101,22 @@ public class LogReceipt extends BaseEntity implements HasStatus {
 
     public void setTotalM3(BigDecimal totalM3) {
         this.totalM3 = totalM3;
+    }
+
+    public Integer getLogsExpected() {
+        return logsExpected;
+    }
+
+    public void setLogsExpected(Integer logsExpected) {
+        this.logsExpected = logsExpected;
+    }
+
+    public Integer getLogsRejected() {
+        return logsRejected;
+    }
+
+    public void setLogsRejected(Integer logsRejected) {
+        this.logsRejected = logsRejected;
     }
 
     @Override

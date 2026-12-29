@@ -13,6 +13,8 @@ public record LogReceiptResponse(
         Long receivedBy,
         Integer totalLogs,
         BigDecimal totalM3,
+        Integer logsExpected,
+        Integer logsRejected,
         String status,
         Long version,
         Instant createdAt,

@@ -20,6 +20,7 @@ import lk.timbertrack.sawmill.fr26_production_output.api.dto.ProductionOutputRes
 import lk.timbertrack.sawmill.fr26_production_output.api.dto.ProductionWastageRequest;
 import lk.timbertrack.sawmill.fr26_production_output.api.dto.ProductionWastageResponse;
 import lk.timbertrack.sawmill.fr26_production_output.service.ProductionOutputService;
+import lk.timbertrack.sawmill.fr26_production_output.service.ProductionSheetService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
@@ -44,8 +45,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProductionOutputController {
 
     private final ProductionOutputService service;
+    private final ProductionSheetService sheets;
 
-    public ProductionOutputController(ProductionOutputService service) {
+    public ProductionOutputController(ProductionOutputService service, ProductionSheetService sheets) {
+        this.sheets = sheets;
         this.service = service;
     }
 
@@ -89,7 +92,8 @@ public class ProductionOutputController {
     @RequirePermission(area = Area.PRODUCTION, action = Action.APPROVE)
     @Operation(summary = "Post to stock: BR-14 input = output + wastage within tolerance; create stock_items and PRODUCTION movements (FR-31)")
     public ProductionOutputResponse post(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
-        return service.post(id, body);
+        sheets.postStored(id);
+        return service.get(id);
     }
 
     @GetMapping("/{id}/lines")

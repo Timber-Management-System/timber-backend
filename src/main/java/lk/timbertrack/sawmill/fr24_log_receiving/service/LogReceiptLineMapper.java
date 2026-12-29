@@ -20,6 +20,8 @@ public final class LogReceiptLineMapper {
                 e.getVolumeM3(),
                 e.getGrade(),
                 e.getCondition(),
+                e.isVoided(),
+                e.getVoidReason(),
                 e.getVersion(),
                 e.getCreatedAt(),
                 e.getCreatedBy(),
@@ -31,18 +33,6 @@ public final class LogReceiptLineMapper {
     public static void apply(LogReceiptLineRequest r, LogReceiptLine e) {
         if (r.logId() != null) {
             e.setLogId(r.logId());
-        }
-        if (r.lengthM() != null) {
-            e.setLengthM(r.lengthM());
-        }
-        if (r.girthCm() != null) {
-            e.setGirthCm(r.girthCm());
-        }
-        if (r.volumeM3() != null) {
-            e.setVolumeM3(r.volumeM3());
-        }
-        if (r.grade() != null) {
-            e.setGrade(r.grade());
         }
         if (r.condition() != null) {
             e.setCondition(r.condition());

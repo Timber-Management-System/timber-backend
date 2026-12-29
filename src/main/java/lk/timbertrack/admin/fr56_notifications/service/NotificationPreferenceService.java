@@ -1,90 +1,95 @@
 package lk.timbertrack.admin.fr56_notifications.service;
 
-import java.util.Set;
-import lk.timbertrack.admin.fr56_notifications.api.dto.NotificationPreferenceRequest;
-import lk.timbertrack.admin.fr56_notifications.api.dto.NotificationPreferenceResponse;
-import lk.timbertrack.admin.fr56_notifications.domain.NotificationPreference;
-import lk.timbertrack.admin.fr56_notifications.repository.NotificationPreferenceRepository;
+import java.time.LocalTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import lk.timbertrack.admin.fr56_notifications.api.dto.NotificationPreferencesView;
+import lk.timbertrack.admin.fr56_notifications.api.dto.NotificationPreferencesView.ChannelChoice;
+import lk.timbertrack.admin.fr56_notifications.api.dto.NotificationPreferencesView.QuietHoursView;
+import lk.timbertrack.admin.fr56_notifications.service.NotificationEvents.EventType;
 import lk.timbertrack.core.audit.AuditService;
-import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.security.CurrentUser;
-import org.springframework.data.jpa.domain.Specification;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * FR-56 Notifications: business logic for admin.notification_preferences.
- * List / get / create / update are handled by {@link CrudService} (paging, filters, version check, audit log).
- * Put the business rules in the hooks and action methods below. See README.md in this folder.
+ * FR-56.4: the signed-in user's channels per event type and quiet hours. Events without a saved row use the
+ * event's defaults; critical events always stay in the app.
  */
 @Service
-public class NotificationPreferenceService extends CrudService<NotificationPreference, NotificationPreferenceRequest, NotificationPreferenceResponse> {
+public class NotificationPreferenceService {
 
-    private static final Set<String> FILTERS = Set.of("userId", "type", "inApp", "email");
-    private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "userId", "type", "inApp", "email");
-    private static final Set<String> SEARCH = Set.of();
+    private static final QuietHoursView DEFAULT_QUIET = new QuietHoursView(false, "22:00", "06:00");
 
-    public NotificationPreferenceService(NotificationPreferenceRepository repository, AuditService audit) {
-        super(repository, audit);
+    private final NamedParameterJdbcTemplate jdbc;
+    private final AuditService audit;
 
+    public NotificationPreferenceService(NamedParameterJdbcTemplate jdbc, AuditService audit) {
+        this.jdbc = jdbc;
+        this.audit = audit;
     }
 
-    @Override
-    protected String auditName() {
-        return "admin.notification_preferences";
-    }
-
-    @Override
-    protected NotificationPreference newEntity() {
-        return new NotificationPreference();
-    }
-
-    @Override
-    protected void apply(NotificationPreferenceRequest request, NotificationPreference entity) {
-        NotificationPreferenceMapper.apply(request, entity);
-    }
-
-    @Override
-    protected NotificationPreferenceResponse toResponse(NotificationPreference entity) {
-        return NotificationPreferenceMapper.toResponse(entity);
-    }
-
-    @Override
-    protected Long versionOf(NotificationPreferenceRequest request) {
-        return request.version();
-    }
-
-    @Override
-    protected Set<String> filterFields() {
-        return FILTERS;
-    }
-
-    @Override
-    protected Set<String> sortFields() {
-        return SORTS;
-    }
-
-    @Override
-    protected Set<String> searchFields() {
-        return SEARCH;
-    }
-
-    @Override
-    protected void beforeCreate(NotificationPreference e, NotificationPreferenceRequest r) {
-        // TODO(FR-56): add business checks for a new row here (see README.md in this folder).
-        e.setUserId(CurrentUser.requireId());
-    }
-
-    @Override
-    protected void beforeUpdate(NotificationPreference e, NotificationPreferenceRequest r) {
-        // TODO(FR-56): block changes that the current status does not allow (for example after approval).
-    }
-
-    /** Users only ever see their own rows. */
-    @Override
-    protected Specification<NotificationPreference> scope() {
+    @Transactional(readOnly = true)
+    public NotificationPreferencesView mine() {
         Long me = CurrentUser.requireId();
-        return (root, query, cb) -> cb.equal(root.get("userId"), me);
+        Map<String, ChannelChoice> events = new LinkedHashMap<>();
+        for (EventType e : NotificationEvents.ALL) {
+            events.put(e.id(), new ChannelChoice(e.inApp(), e.email(), e.sms()));
+        }
+        MapSqlParameterSource p = new MapSqlParameterSource("me", me);
+        jdbc.query("SELECT type, in_app, email, sms FROM admin.notification_preferences WHERE user_id = :me", p, rs -> {
+            String type = rs.getString("type");
+            if (events.containsKey(type)) {
+                boolean critical = NotificationEvents.require(type).critical();
+                events.put(type, new ChannelChoice(rs.getBoolean("in_app") || critical, rs.getBoolean("email"), rs.getBoolean("sms")));
+            }
+        });
+        List<QuietHoursView> quiet = jdbc.query("SELECT enabled, start_time, end_time FROM admin.quiet_hours WHERE user_id = :me", p,
+                (rs, i) -> new QuietHoursView(rs.getBoolean("enabled"), hhmm(rs.getObject("start_time", LocalTime.class), "22:00"),
+                        hhmm(rs.getObject("end_time", LocalTime.class), "06:00")));
+        return new NotificationPreferencesView(events, quiet.isEmpty() ? DEFAULT_QUIET : quiet.get(0));
     }
 
+    /** Saves every event choice and the quiet hours. Unknown events are refused; from = to is refused. */
+    @Transactional
+    public NotificationPreferencesView saveMine(NotificationPreferencesView prefs) {
+        Long me = CurrentUser.requireId();
+        QuietHoursView q = prefs.quietHours();
+        if (q.from().equals(q.to())) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "Quiet hours must start and end at different times");
+        }
+        NotificationPreferencesView before = mine();
+        for (Map.Entry<String, ChannelChoice> entry : prefs.events().entrySet()) {
+            EventType event = NotificationEvents.find(entry.getKey()).orElseThrow(() -> new ApiException(
+                    PlatformErrorCode.VALIDATION_FAILED, "Unknown notification event: " + entry.getKey()));
+            ChannelChoice c = entry.getValue();
+            jdbc.update("""
+                    INSERT INTO admin.notification_preferences (user_id, type, in_app, email, sms, created_by, updated_by)
+                    VALUES (:me, :type, :inApp, :email, :sms, :me, :me)
+                    ON CONFLICT (user_id, type) DO UPDATE
+                       SET in_app = EXCLUDED.in_app, email = EXCLUDED.email, sms = EXCLUDED.sms, updated_at = now(),
+                           updated_by = EXCLUDED.updated_by, version = admin.notification_preferences.version + 1
+                    """, new MapSqlParameterSource("me", me).addValue("type", event.id())
+                    .addValue("inApp", c.inApp() || event.critical()).addValue("email", c.email()).addValue("sms", c.sms()));
+        }
+        jdbc.update("""
+                INSERT INTO admin.quiet_hours (user_id, start_time, end_time, enabled, created_by, updated_by)
+                VALUES (:me, CAST(:from AS time), CAST(:to AS time), :enabled, :me, :me)
+                ON CONFLICT (user_id) DO UPDATE
+                   SET start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time, enabled = EXCLUDED.enabled,
+                       updated_at = now(), updated_by = EXCLUDED.updated_by, version = admin.quiet_hours.version + 1
+                """, new MapSqlParameterSource("me", me).addValue("from", q.from()).addValue("to", q.to()).addValue("enabled", q.enabled()));
+        NotificationPreferencesView after = mine();
+        audit.record("UPDATE", "admin.notification_preferences", me, before, after);
+        return after;
+    }
 
+    private static String hhmm(LocalTime t, String fallback) {
+        return t == null ? fallback : String.format("%02d:%02d", t.getHour(), t.getMinute());
+    }
 }

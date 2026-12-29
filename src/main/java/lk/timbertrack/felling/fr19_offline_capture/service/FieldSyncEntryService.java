@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.core.security.CurrentUser;
 import lk.timbertrack.felling.fr19_offline_capture.api.dto.FieldSyncEntryRequest;
 import lk.timbertrack.felling.fr19_offline_capture.api.dto.FieldSyncEntryResponse;
@@ -71,16 +73,18 @@ public class FieldSyncEntryService extends CrudService<FieldSyncEntry, FieldSync
 
     @Override
     protected void beforeCreate(FieldSyncEntry e, FieldSyncEntryRequest r) {
-        // TODO(FR-19): add business checks for a new row here (see README.md in this folder).
+        // Rows are normally written by POST /field-capture/sync (OfflineSyncService), which applies the entry.
         e.setUserId(CurrentUser.requireId());
         if (e.getReceivedAt() == null) {
             e.setReceivedAt(Instant.now());
         }
     }
 
+    /** A sync entry is a receipt of what the phone sent: it is never edited, only sent again with the same clientUuid. */
     @Override
     protected void beforeUpdate(FieldSyncEntry e, FieldSyncEntryRequest r) {
-        // TODO(FR-19): block changes that the current status does not allow (for example after approval).
+        throw new ApiException(PlatformErrorCode.INVALID_STATUS,
+                "A sync entry can't be changed: send it again to POST /field-capture/sync with the same clientUuid");
     }
 
     /** Users only ever see their own rows. */

@@ -30,6 +30,11 @@ services:
         value: none
       - key: MAIL_HOST
         sync: false
+      # First admin, created once when there is none (must change the password at first sign-in). Remove after.
+      - key: TT_BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: TT_BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
 
 databases:
   - name: timber-db-test

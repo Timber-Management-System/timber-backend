@@ -16,6 +16,18 @@ import lk.timbertrack.core.persistence.HasStatus;
 @Table(name = "safety_incidents", schema = "felling")
 public class SafetyIncident extends BaseEntity implements HasStatus {
 
+    @Column(name = "location")
+    private String location;
+
+    @Column(name = "people_involved")
+    private String peopleInvolved;
+
+    @Column(name = "equipment_involved")
+    private String equipmentInvolved;
+
+    @Column(name = "immediate_action")
+    private String immediateAction;
+
     @Column(name = "incident_no", nullable = false)
     private String incidentNo;
 
@@ -115,5 +127,37 @@ public class SafetyIncident extends BaseEntity implements HasStatus {
 
     public void setReportedBy(Long reportedBy) {
         this.reportedBy = reportedBy;
+    }
+
+    public String getLocation() {
+        return location;
+    }
+
+    public void setLocation(String location) {
+        this.location = location;
+    }
+
+    public String getPeopleInvolved() {
+        return peopleInvolved;
+    }
+
+    public void setPeopleInvolved(String peopleInvolved) {
+        this.peopleInvolved = peopleInvolved;
+    }
+
+    public String getEquipmentInvolved() {
+        return equipmentInvolved;
+    }
+
+    public void setEquipmentInvolved(String equipmentInvolved) {
+        this.equipmentInvolved = equipmentInvolved;
+    }
+
+    public String getImmediateAction() {
+        return immediateAction;
+    }
+
+    public void setImmediateAction(String immediateAction) {
+        this.immediateAction = immediateAction;
     }
 }

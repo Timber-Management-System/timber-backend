@@ -76,6 +76,34 @@ public class FileStorageService {
         return find("sha256 = ?", sha).get(0);
     }
 
+    /**
+     * Stores a file the system made itself (for example a compliance report PDF). Same checks on type, no size limit
+     * from the upload settings. Same bytes stored twice = one file.
+     */
+    @Transactional
+    public StoredFileResponse storeGenerated(String fileName, byte[] bytes) throws IOException {
+        String type = tika.detect(bytes, fileName);
+        if (!ALLOWED.contains(type)) {
+            throw new IllegalArgumentException("Generated files must be PDF or an image, not " + type);
+        }
+        String sha = sha256(bytes);
+        List<StoredFileResponse> existing = find("sha256 = ?", sha);
+        if (!existing.isEmpty()) {
+            return existing.get(0);
+        }
+        LocalDate today = LocalDate.now();
+        String relative = String.format("%d/%02d/%s", today.getYear(), today.getMonthValue(), sha);
+        Path target = Path.of(props.files().root()).resolve(relative).normalize();
+        Files.createDirectories(target.getParent());
+        Files.write(target, bytes);
+        Long me = CurrentUser.idOrNull();
+        jdbc.update("""
+                INSERT INTO admin.files (sha256, original_name, content_type, size_bytes, storage_path, uploaded_by, uploaded_at, created_by, updated_by)
+                VALUES (?, ?, ?, ?, ?, ?, now(), ?, ?)
+                """, sha, safeName(fileName), type, (long) bytes.length, relative, me, me, me);
+        return find("sha256 = ?", sha).get(0);
+    }
+
     public StoredFileResponse get(Long id) {
         List<StoredFileResponse> rows = find("id = ?", id);
         if (rows.isEmpty()) {

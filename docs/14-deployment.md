@@ -39,6 +39,9 @@ The frontend stays on Vercel. Its API URL points at the test or production API.
 
 3. In the web service → Environment, fill the variables marked `sync: false` (`DB_URL` uses the **internal** database host).
 4. Deploy: Manual Deploy → Deploy latest commit. Flyway runs the migrations on start-up.
+   The prod profile makes no dev accounts. For the first admin, set `TT_BOOTSTRAP_ADMIN_EMAIL` and a strong
+   `TT_BOOTSTRAP_ADMIN_PASSWORD` before this deploy: the admin is created once and must change the password at first
+   sign-in. Then delete both variables. That admin creates everyone else on Users (FR-02).
 5. Check `https://<service>.onrender.com/actuator/health`, then set the frontend's API URL on Vercel (preview) to it.
 
 The frontend (vercel.app) and the API (onrender.com) are different sites, so the test server uses `TT_COOKIE_SAME_SITE=none`

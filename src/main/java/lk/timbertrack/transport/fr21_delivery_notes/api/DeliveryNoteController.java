@@ -13,6 +13,8 @@ import lk.timbertrack.core.web.PageQuery;
 import lk.timbertrack.core.web.PageResponse;
 import lk.timbertrack.transport.fr21_delivery_notes.api.dto.DeliveryNoteRequest;
 import lk.timbertrack.transport.fr21_delivery_notes.api.dto.DeliveryNoteResponse;
+import lk.timbertrack.transport.fr21_delivery_notes.api.dto.DeliveryNoteView;
+import lk.timbertrack.transport.fr21_delivery_notes.service.DeliveryNotePageService;
 import lk.timbertrack.transport.fr21_delivery_notes.service.DeliveryNoteService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
@@ -38,23 +40,26 @@ import org.springframework.web.bind.annotation.RestController;
 public class DeliveryNoteController {
 
     private final DeliveryNoteService service;
+    private final DeliveryNotePageService notes;
 
-    public DeliveryNoteController(DeliveryNoteService service) {
+    public DeliveryNoteController(DeliveryNoteService service, DeliveryNotePageService notes) {
         this.service = service;
+        this.notes = notes;
     }
 
     @GetMapping
     @RequirePermission(area = Area.TRANSPORT, action = Action.READ)
-    @Operation(summary = "List delivery notes", description = "1-based paging: page, pageSize (max 100), sort=field,asc|desc, q=search text, and any filter field as a query parameter.")
-    public PageResponse<DeliveryNoteResponse> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
-        return service.list(page, params);
+    @Operation(summary = "List delivery notes", description = "Newest first, each built from its dispatched trip (FR-20). 1-based paging: "
+            + "page, pageSize (max 100), sort=field,asc|desc, q=note, trip, permit, vehicle or driver, tripId.")
+    public PageResponse<DeliveryNoteView> list(@ParameterObject PageQuery page, @RequestParam Map<String, String> params) {
+        return notes.list(page, params);
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/{noteNo}")
     @RequirePermission(area = Area.TRANSPORT, action = Action.READ)
-    @Operation(summary = "Get one delivery note")
-    public DeliveryNoteResponse get(@PathVariable Long id) {
-        return service.get(id);
+    @Operation(summary = "Get one delivery note", description = "By its number (DN-2026-000001) or id. 404 NOT_FOUND.")
+    public DeliveryNoteView get(@PathVariable String noteNo) {
+        return notes.get(noteNo);
     }
 
     @PostMapping

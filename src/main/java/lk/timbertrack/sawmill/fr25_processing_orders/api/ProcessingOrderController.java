@@ -1,6 +1,9 @@
 package lk.timbertrack.sawmill.fr25_processing_orders.api;
 
 import io.swagger.v3.oas.annotations.Operation;
+import jakarta.validation.Valid;
+import jakarta.validation.groups.Default;
+import lk.timbertrack.sawmill.fr25_processing_orders.api.dto.AvailableLogResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import java.util.Map;
@@ -67,14 +70,14 @@ public class ProcessingOrderController {
     @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.PRODUCTION, action = Action.CREATE)
     @Operation(summary = "Create a processing order", description = "Send an Idempotency-Key header (UUID) so a retried request does not create a second row.")
-    public ProcessingOrderResponse create(@Validated(OnCreate.class) @RequestBody ProcessingOrderRequest request) {
+    public ProcessingOrderResponse create(@Validated({Default.class, OnCreate.class}) @RequestBody ProcessingOrderRequest request) {
         return service.create(request);
     }
 
     @PutMapping("/{id}")
     @RequirePermission(area = Area.PRODUCTION, action = Action.UPDATE)
     @Operation(summary = "Update a processing order", description = "Only non-null fields change. version must match (409 VERSION_CONFLICT if someone saved first).")
-    public ProcessingOrderResponse update(@PathVariable Long id, @Validated(OnUpdate.class) @RequestBody ProcessingOrderRequest request) {
+    public ProcessingOrderResponse update(@PathVariable Long id, @Validated({Default.class, OnUpdate.class}) @RequestBody ProcessingOrderRequest request) {
         return service.update(id, request);
     }
 
@@ -117,7 +120,7 @@ public class ProcessingOrderController {
     @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.PRODUCTION, action = Action.UPDATE)
     @Operation(summary = "Add a row to the inputs of one processing order")
-    public ProcessingInputResponse addProcessingInput(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody ProcessingInputRequest request) {
+    public ProcessingInputResponse addProcessingInput(@PathVariable Long id, @Valid @RequestBody ProcessingInputRequest request) {
         return service.addProcessingInput(id, request);
     }
 
@@ -132,7 +135,38 @@ public class ProcessingOrderController {
     @ResponseStatus(HttpStatus.CREATED)
     @RequirePermission(area = Area.PRODUCTION, action = Action.UPDATE)
     @Operation(summary = "Add a row to the planned-outputs of one processing order")
-    public PlannedOutputResponse addPlannedOutput(@PathVariable Long id, @Validated(OnCreate.class) @RequestBody PlannedOutputRequest request) {
+    public PlannedOutputResponse addPlannedOutput(@PathVariable Long id, @Valid @RequestBody PlannedOutputRequest request) {
         return service.addPlannedOutput(id, request);
+    }
+
+    @GetMapping("/available-logs/{logId}")
+    @RequirePermission(area = Area.PRODUCTION, action = Action.READ)
+    @Operation(summary = "Check whether a received log is selectable (does not reserve)")
+    public AvailableLogResponse availableLog(@PathVariable Long logId) {
+        return service.availableLog(logId);
+    }
+
+    @PostMapping("/{id}/inputs/{inputId}/void")
+    @RequirePermission(area = Area.PRODUCTION, action = Action.UPDATE)
+    @Operation(summary = "Remove a draft input without deleting its record")
+    public ProcessingInputResponse voidInput(@PathVariable Long id, @PathVariable Long inputId,
+            @Valid @RequestBody ActionRequest body) {
+        return service.voidInput(id, inputId, body);
+    }
+
+    @PutMapping("/{id}/planned-outputs/{outputId}")
+    @RequirePermission(area = Area.PRODUCTION, action = Action.UPDATE)
+    @Operation(summary = "Replace a draft planned output; send its current version and full details")
+    public PlannedOutputResponse updatePlannedOutput(@PathVariable Long id, @PathVariable Long outputId,
+            @Valid @RequestBody PlannedOutputRequest request) {
+        return service.updatePlannedOutput(id, outputId, request);
+    }
+
+    @PostMapping("/{id}/planned-outputs/{outputId}/void")
+    @RequirePermission(area = Area.PRODUCTION, action = Action.UPDATE)
+    @Operation(summary = "Void a draft planned output without deleting its record")
+    public PlannedOutputResponse voidPlannedOutput(@PathVariable Long id, @PathVariable Long outputId,
+            @Valid @RequestBody ActionRequest body) {
+        return service.voidPlannedOutput(id, outputId, body);
     }
 }

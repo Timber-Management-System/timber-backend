@@ -21,6 +21,10 @@ public final class ProcessingOrderMapper {
                 e.getTargetOutputM3(),
                 e.getStatus(),
                 e.getSupervisorId(),
+                e.getLocationId(),
+                e.getOperatorId(),
+                e.getDraftStep(),
+                e.getCancelReason(),
                 e.getVersion(),
                 e.getCreatedAt(),
                 e.getCreatedBy(),
@@ -47,6 +51,15 @@ public final class ProcessingOrderMapper {
         }
         if (r.supervisorId() != null) {
             e.setSupervisorId(r.supervisorId());
+        }
+        if (r.locationId() != null) {
+            e.setLocationId(r.locationId());
+        }
+        if (r.operatorId() != null) {
+            e.setOperatorId(r.operatorId());
+        }
+        if (r.draftStep() != null) {
+            e.setDraftStep(r.draftStep());
         }
     }
 }

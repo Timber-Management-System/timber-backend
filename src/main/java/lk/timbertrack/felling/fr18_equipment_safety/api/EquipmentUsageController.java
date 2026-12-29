@@ -6,6 +6,7 @@ import java.util.Map;
 import lk.timbertrack.core.security.Action;
 import lk.timbertrack.core.security.Area;
 import lk.timbertrack.core.security.RequirePermission;
+import lk.timbertrack.core.web.ActionRequest;
 import lk.timbertrack.core.web.ApiPaths;
 import lk.timbertrack.core.web.OnCreate;
 import lk.timbertrack.core.web.OnUpdate;
@@ -70,5 +71,35 @@ public class EquipmentUsageController {
     @Operation(summary = "Update a equipment usage", description = "Only non-null fields change. version must match (409 VERSION_CONFLICT if someone saved first).")
     public EquipmentUsageResponse update(@PathVariable Long id, @Validated(OnUpdate.class) @RequestBody EquipmentUsageRequest request) {
         return service.update(id, request);
+    }
+
+    // ---- approval workflow: DRAFT -> SUBMITTED -> APPROVED, SUBMITTED -> DRAFT (returned), DRAFT | SUBMITTED -> VOID ----
+
+    @PostMapping("/{id}/submit")
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
+    @Operation(summary = "Send a draft equipment record for approval")
+    public EquipmentUsageResponse submit(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
+        return service.submit(id, body);
+    }
+
+    @PostMapping("/{id}/approve")
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.APPROVE)
+    @Operation(summary = "Approve a submitted equipment record", description = "BR-07: not by the person who entered it or last changed it (403 SELF_APPROVAL_NOT_ALLOWED).")
+    public EquipmentUsageResponse approve(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
+        return service.approve(id, body);
+    }
+
+    @PostMapping("/{id}/return")
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.APPROVE)
+    @Operation(summary = "Return a submitted equipment record for correction", description = "reason = what to correct. BR-07 as for approve.")
+    public EquipmentUsageResponse returnForCorrection(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
+        return service.returnForCorrection(id, body);
+    }
+
+    @PostMapping("/{id}/void")
+    @RequirePermission(area = Area.TREES_FELLING, action = Action.UPDATE)
+    @Operation(summary = "Void a draft or submitted equipment record", description = "reason is required. The record stays (BR-09).")
+    public EquipmentUsageResponse voidRecord(@PathVariable Long id, @Validated @RequestBody ActionRequest body) {
+        return service.voidRecord(id, body);
     }
 }
