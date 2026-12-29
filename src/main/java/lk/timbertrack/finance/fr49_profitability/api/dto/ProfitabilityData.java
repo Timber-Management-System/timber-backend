@@ -24,7 +24,11 @@ public record ProfitabilityData(List<Line> lines, List<Rate> rates, Settings set
     public record Rate(String site, String species, Map<String, BigDecimal> parts) {
     }
 
-    /** targetPct: the margin aimed for; floorPct: below this a line is red. */
-    public record Settings(BigDecimal targetPct, BigDecimal floorPct) {
+    /**
+     * targetPct: the margin aimed for; floorPct: below this a line is red. speciesTargets: species that have their own
+     * target (S-28.7). warnWithinPts: how far under the target still counts as nearly there.
+     */
+    public record Settings(BigDecimal targetPct, BigDecimal floorPct, BigDecimal warnWithinPts,
+            Map<String, BigDecimal> speciesTargets) {
     }
 }

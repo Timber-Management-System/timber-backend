@@ -39,6 +39,16 @@ Frontend: `src/modules/audit-admin/fr-57-master-data`. Species are addressed by 
 | POST | /api/v1/master-data/grade-rules/{id}/approve | USERS_SETTINGS.APPROVE | Another user than the submitter (BR-07) |
 | POST | /api/v1/master-data/grade-rules/{id}/reject | USERS_SETTINGS.APPROVE | Reject or withdraw, with a reason |
 | GET | /api/v1/master-data/protected-species | signed in | Register with legal reference, date, approver and refused attempts |
+| GET, POST, PUT | /api/v1/master-data/units | signed in to read; CREATE / UPDATE | Units of measure; 409 DUPLICATE_CODE, UNIT_IN_USE |
+| GET, POST, PUT | /api/v1/master-data/product-sizes | signed in to read; CREATE / UPDATE | Standard sizes with the m³ of one piece |
+| GET, POST, PUT | /api/v1/master-data/reason-codes | signed in to read; CREATE / UPDATE | Five reason lists; use this year where records keep a code |
+| POST | /api/v1/master-data/species-import | USERS_SETTINGS.CREATE | `dryRun` checks each row; existing species are never changed |
+| GET | /api/v1/master-data/changes/pending | USERS_SETTINGS.READ | Tax rates and grade rules waiting for a second person |
+| GET | /api/v1/master-data/changes/history | USERS_SETTINGS.READ | Audit entries of the lists, newest first |
+
+Margin targets (S-28.7) are FR-49's `/api/v1/finance/profitability/margin-targets` (INVOICES_PAYMENTS).
+Account mapping (S-27.3) belongs to FR-48; its export template (S-27.8) is not built.
+The reason flags (needs approval, needs photo), units and product sizes are not read by other modules yet.
 
 The protected species register is FR-13's list and endpoints (`/api/v1/site-tree/protected-species`), which add and change
 entries. While a species is PROTECTED there, the species form cannot remove its protection (409 PROTECTED_BY_REGISTER).
@@ -68,6 +78,9 @@ Every change is audited with old and new values (FR-57.4).
 | `admin.tax_rates` | (plain SQL) | `service/TaxRateService.java` |
 | `admin.grades`, `admin.grade_rule_sets` | (plain SQL) | `service/GradeService.java` |
 | `site.protected_attempts` | (plain SQL) | `service/ProtectedAttemptLog.java` |
+| `admin.units` | (plain SQL) | `service/UnitService.java` |
+| `admin.product_sizes` | (plain SQL) | `service/ProductSizeService.java` |
+| `admin.reason_codes` | (plain SQL) | `service/ReasonCodeService.java` |
 
 The columns are in `src/main/resources/db/migration/V2026_12_14_09xx__admin_tables.sql`.
 Need a new column? Add a **new** migration (docs/06-database-guide.md), then add the field to the entity, the DTOs and the mapper.

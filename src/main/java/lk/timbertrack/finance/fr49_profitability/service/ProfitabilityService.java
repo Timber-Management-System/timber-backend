@@ -41,7 +41,8 @@ public class ProfitabilityService {
     /** How far back the lines go (the longest period on the screen is a year). */
     public static final int HISTORY_YEARS = 2;
     /** Used when no margin settings have been saved. */
-    static final Settings DEFAULT_SETTINGS = new Settings(BigDecimal.valueOf(20), BigDecimal.valueOf(10));
+    static final Settings DEFAULT_SETTINGS = new Settings(BigDecimal.valueOf(20), BigDecimal.valueOf(10), null,
+            Map.of());
 
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
@@ -91,8 +92,11 @@ public class ProfitabilityService {
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    public ProfitabilityService(NamedParameterJdbcTemplate jdbc) {
+    private final MarginTargetService marginTargets;
+
+    public ProfitabilityService(NamedParameterJdbcTemplate jdbc, MarginTargetService marginTargets) {
         this.jdbc = jdbc;
+        this.marginTargets = marginTargets;
     }
 
     @Transactional(readOnly = true)
@@ -149,11 +153,12 @@ public class ProfitabilityService {
 
     private Settings settings(LocalDate today) {
         return jdbc.query("""
-                SELECT target_margin_pct, warning_margin_pct FROM finance.margin_settings
+                SELECT target_margin_pct, warning_margin_pct, warn_within_pts FROM finance.margin_settings
                  WHERE effective_from <= :today AND target_margin_pct IS NOT NULL AND warning_margin_pct IS NOT NULL
                  ORDER BY effective_from DESC, id DESC
                  LIMIT 1
                 """, new MapSqlParameterSource("today", today), (rs, n) -> new Settings(rs.getBigDecimal("target_margin_pct"),
-                rs.getBigDecimal("warning_margin_pct"))).stream().findFirst().orElse(DEFAULT_SETTINGS);
+                rs.getBigDecimal("warning_margin_pct"), rs.getBigDecimal("warn_within_pts"), marginTargets.targetsByName(today)))
+                .stream().findFirst().orElse(DEFAULT_SETTINGS);
     }
 }
