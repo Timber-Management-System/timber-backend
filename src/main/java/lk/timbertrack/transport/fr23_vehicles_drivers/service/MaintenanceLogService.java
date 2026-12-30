@@ -1,12 +1,16 @@
 package lk.timbertrack.transport.fr23_vehicles_drivers.service;
 
+import java.util.Map;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.transport.fr23_vehicles_drivers.api.dto.MaintenanceLogRequest;
 import lk.timbertrack.transport.fr23_vehicles_drivers.api.dto.MaintenanceLogResponse;
 import lk.timbertrack.transport.fr23_vehicles_drivers.domain.MaintenanceLog;
 import lk.timbertrack.transport.fr23_vehicles_drivers.repository.MaintenanceLogRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
@@ -21,9 +25,11 @@ public class MaintenanceLogService extends CrudService<MaintenanceLog, Maintenan
     private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "vehicleId", "serviceDate", "type", "description", "costLkr", "odometerKm", "nextDueOn");
     private static final Set<String> SEARCH = Set.of("type", "description");
 
-    public MaintenanceLogService(MaintenanceLogRepository repository, AuditService audit) {
-        super(repository, audit);
+    private final JdbcTemplate jdbc;
 
+    public MaintenanceLogService(MaintenanceLogRepository repository, AuditService audit, JdbcTemplate jdbc) {
+        super(repository, audit);
+        this.jdbc = jdbc;
     }
 
     @Override
@@ -68,12 +74,24 @@ public class MaintenanceLogService extends CrudService<MaintenanceLog, Maintenan
 
     @Override
     protected void beforeCreate(MaintenanceLog e, MaintenanceLogRequest r) {
-        // TODO(FR-23): add business checks for a new row here (see README.md in this folder).
+        validateVehicleAndDates(e);
     }
 
     @Override
     protected void beforeUpdate(MaintenanceLog e, MaintenanceLogRequest r) {
-        // TODO(FR-23): block changes that the current status does not allow (for example after approval).
+        validateVehicleAndDates(e);
+    }
+
+    private void validateVehicleAndDates(MaintenanceLog log) {
+        Integer vehicles = jdbc.queryForObject("SELECT count(*) FROM transport.vehicles WHERE id = ?", Integer.class, log.getVehicleId());
+        if (vehicles == null || vehicles == 0) {
+            throw new ApiException(PlatformErrorCode.NOT_FOUND, "Vehicle " + log.getVehicleId() + " was not found",
+                    Map.of("field", "vehicleId"));
+        }
+        if (log.getServiceDate() != null && log.getNextDueOn() != null && log.getNextDueOn().isBefore(log.getServiceDate())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Next due date cannot be before the service date",
+                    Map.of("field", "nextDueOn"));
+        }
     }
 
 

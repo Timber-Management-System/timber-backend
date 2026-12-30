@@ -1,8 +1,11 @@
 package lk.timbertrack.transport.fr23_vehicles_drivers.service;
 
+import java.util.Map;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.transport.fr23_vehicles_drivers.api.dto.VehicleRequest;
 import lk.timbertrack.transport.fr23_vehicles_drivers.api.dto.VehicleResponse;
 import lk.timbertrack.transport.fr23_vehicles_drivers.domain.Vehicle;
@@ -21,10 +24,6 @@ public class VehicleService extends CrudService<Vehicle, VehicleRequest, Vehicle
     private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "regNo", "type", "capacityM3", "ownership", "insuranceExpires", "revenueLicExpires", "status");
     private static final Set<String> SEARCH = Set.of("regNo", "type");
 
-    public VehicleService(VehicleRepository repository, AuditService audit) {
-        super(repository, audit);
-
-    }
 
     @Override
     protected String auditName() {
@@ -66,15 +65,59 @@ public class VehicleService extends CrudService<Vehicle, VehicleRequest, Vehicle
         return SEARCH;
     }
 
+    private final VehicleRepository vehicleRepository;
+
+    public VehicleService(VehicleRepository repository, AuditService audit) {
+        super(repository, audit);
+        this.vehicleRepository = repository;
+    }
+
     @Override
     protected void beforeCreate(Vehicle e, VehicleRequest r) {
-        // TODO(FR-23): add business checks for a new row here (see README.md in this folder).
+        if (e.getRegNo() == null) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "Registration number is required", Map.of("field", "regNo"));
+        }
+        e.setRegNo(normalize(e.getRegNo()));
+        if (e.getRegNo().isEmpty()) {
+            throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "Registration number is required", Map.of("field", "regNo"));
+        }
+        validateExpiryDates(e);
+        if (vehicleRepository.existsByRegNoIgnoreCase(e.getRegNo())) {
+            throw new ApiException(VehicleErrorCode.DUPLICATE_REG_NO, "Vehicle registration " + e.getRegNo() + " already exists",
+                    Map.of("field", "regNo"));
+        }
     }
 
     @Override
     protected void beforeUpdate(Vehicle e, VehicleRequest r) {
-        // TODO(FR-23): block changes that the current status does not allow (for example after approval).
+        if ("RETIRED".equals(e.getStatus())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Retired vehicles cannot be changed");
+        }
+        if (r.regNo() != null) {
+            String regNo = normalize(r.regNo());
+            if (regNo.isEmpty()) {
+                throw new ApiException(PlatformErrorCode.VALIDATION_FAILED, "Registration number is required", Map.of("field", "regNo"));
+            }
+            e.setRegNo(regNo);
+            if (vehicleRepository.existsByRegNoIgnoreCaseAndIdNot(regNo, e.getId())) {
+                throw new ApiException(VehicleErrorCode.DUPLICATE_REG_NO, "Vehicle registration " + regNo + " already exists",
+                        Map.of("field", "regNo"));
+            }
+        }
+        validateExpiryDates(e);
     }
 
+    private void validateExpiryDates(Vehicle vehicle) {
+        if (vehicle.getInsuranceExpires() != null && vehicle.getInsuranceExpires().isBefore(java.time.LocalDate.now())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Vehicle insurance has expired", Map.of("field", "insuranceExpires"));
+        }
+        if (vehicle.getRevenueLicExpires() != null && vehicle.getRevenueLicExpires().isBefore(java.time.LocalDate.now())) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Vehicle revenue licence has expired", Map.of("field", "revenueLicExpires"));
+        }
+    }
+
+    private String normalize(String value) {
+        return value == null ? "" : value.trim().replaceAll("\\s+", " ");
+    }
 
 }

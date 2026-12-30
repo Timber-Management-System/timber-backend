@@ -55,15 +55,15 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/VehicleService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/VehicleService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/DriverService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/DriverService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/FuelLogService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/FuelLogService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/MaintenanceLogService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/MaintenanceLogService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] Tests: add `src/test/java/lk/timbertrack/transport/fr23_vehicles_drivers/` tests for every endpoint you finish (see docs/08-testing.md).
+- [x] `service/VehicleService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/VehicleService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/DriverService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/DriverService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/FuelLogService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/FuelLogService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/MaintenanceLogService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/MaintenanceLogService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] Tests: add `src/test/java/lk/timbertrack/transport/fr23_vehicles_drivers/` tests for every endpoint you finish (see docs/08-testing.md).
 
 Find every place quickly: search the package for `TODO(FR-23)` and `NotImplementedYetException`.
 

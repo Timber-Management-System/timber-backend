@@ -1,12 +1,16 @@
 package lk.timbertrack.transport.fr23_vehicles_drivers.service;
 
+import java.util.Map;
 import java.util.Set;
 import lk.timbertrack.core.audit.AuditService;
 import lk.timbertrack.core.crud.CrudService;
+import lk.timbertrack.core.error.ApiException;
+import lk.timbertrack.core.error.PlatformErrorCode;
 import lk.timbertrack.transport.fr23_vehicles_drivers.api.dto.FuelLogRequest;
 import lk.timbertrack.transport.fr23_vehicles_drivers.api.dto.FuelLogResponse;
 import lk.timbertrack.transport.fr23_vehicles_drivers.domain.FuelLog;
 import lk.timbertrack.transport.fr23_vehicles_drivers.repository.FuelLogRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
@@ -21,9 +25,11 @@ public class FuelLogService extends CrudService<FuelLog, FuelLogRequest, FuelLog
     private static final Set<String> SORTS = Set.of("id", "createdAt", "updatedAt", "vehicleId", "tripId", "filledOn", "litres", "costLkr", "odometerKm");
     private static final Set<String> SEARCH = Set.of();
 
-    public FuelLogService(FuelLogRepository repository, AuditService audit) {
-        super(repository, audit);
+    private final JdbcTemplate jdbc;
 
+    public FuelLogService(FuelLogRepository repository, AuditService audit, JdbcTemplate jdbc) {
+        super(repository, audit);
+        this.jdbc = jdbc;
     }
 
     @Override
@@ -68,12 +74,42 @@ public class FuelLogService extends CrudService<FuelLog, FuelLogRequest, FuelLog
 
     @Override
     protected void beforeCreate(FuelLog e, FuelLogRequest r) {
-        // TODO(FR-23): add business checks for a new row here (see README.md in this folder).
+        validateReferences(e);
     }
 
     @Override
     protected void beforeUpdate(FuelLog e, FuelLogRequest r) {
-        // TODO(FR-23): block changes that the current status does not allow (for example after approval).
+        validateReferences(e);
+    }
+
+    private void validateReferences(FuelLog log) {
+        Integer vehicles = jdbc.queryForObject("SELECT count(*) FROM transport.vehicles WHERE id = ?", Integer.class, log.getVehicleId());
+        if (vehicles == null || vehicles == 0) {
+            throw new ApiException(PlatformErrorCode.NOT_FOUND, "Vehicle " + log.getVehicleId() + " was not found",
+                    Map.of("field", "vehicleId"));
+        }
+        String status = jdbc.queryForObject("SELECT status FROM transport.vehicles WHERE id = ?", String.class, log.getVehicleId());
+        if ("RETIRED".equals(status)) {
+            throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Fuel cannot be logged for a retired vehicle",
+                    Map.of("field", "vehicleId"));
+        }
+        if (log.getTripId() != null) {
+            Integer trips = jdbc.queryForObject("SELECT count(*) FROM transport.trips WHERE id = ?", Integer.class, log.getTripId());
+            if (trips == null || trips == 0) {
+                throw new ApiException(PlatformErrorCode.NOT_FOUND, "Trip " + log.getTripId() + " was not found",
+                        Map.of("field", "tripId"));
+            }
+            Long tripVehicleId = jdbc.queryForObject("SELECT vehicle_id FROM transport.trips WHERE id = ?", Long.class, log.getTripId());
+            if (tripVehicleId != null && !tripVehicleId.equals(log.getVehicleId())) {
+                throw new ApiException(PlatformErrorCode.INVALID_STATUS, "The trip vehicle does not match the fuel log vehicle",
+                        Map.of("field", "tripId"));
+            }
+            String tripStatus = jdbc.queryForObject("SELECT status FROM transport.trips WHERE id = ?", String.class, log.getTripId());
+            if ("CANCELLED".equals(tripStatus) || "DELIVERED".equals(tripStatus)) {
+                throw new ApiException(PlatformErrorCode.INVALID_STATUS, "Fuel cannot be logged for a " + tripStatus.toLowerCase() + " trip",
+                        Map.of("field", "tripId"));
+            }
+        }
     }
 
 

@@ -1,6 +1,8 @@
 package lk.timbertrack.transport.fr23_vehicles_drivers.api.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
@@ -17,7 +19,7 @@ public record DriverRequest(
         @Size(max = 255) String fullName,
         @NotBlank(groups = OnCreate.class) @Size(max = 64) String licenceNo,
         LocalDate licenceExpires,
-        @Size(max = 32) String phone,
-        Long userId,
+        @Size(max = 32) @Pattern(regexp = "^[0-9+() -]*$", message = "must contain only phone characters") String phone,
+        @PositiveOrZero Long userId,
         @NotNull(groups = OnUpdate.class) Long version) {
 }
