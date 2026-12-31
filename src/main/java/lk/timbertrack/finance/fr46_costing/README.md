@@ -46,15 +46,12 @@ Call the rule class from your service. Never copy its logic.
 
 ## Your TODO list
 
-- [ ] `service/CostRateService.java` → `beforeCreate`: check the new row against the business rules for this FR.
-- [ ] `service/CostRateService.java` → `beforeUpdate`: block changes the current status does not allow.
-- [ ] `service/CostRateService.java` → `approve`: call BR-07 before the status changes. Approve the rate. BR-07 maker-checker.
-- [ ] `service/CostRateService.java` → `reject`: Reject the rate.
+- [x] `service/CostRateService.java` → `beforeCreate`: check the new row against the business rules for this FR.
+- [x] `service/CostRateService.java` → `beforeUpdate`: block changes the current status does not allow.
+- [x] `service/CostRateService.java` → `approve`: call BR-07 before the status changes. Approve the rate. BR-07 maker-checker.
+- [x] `service/CostRateService.java` → `reject`: Reject the rate.
 - [x] `service/CostingExtrasService.java` → `costPerBatch`: Cost per processing order / batch: logs, labour, machine, transport, overhead. Replace `JsonNode` with a DTO record.
-- [ ] Tests: add `src/test/java/lk/timbertrack/finance/fr46_costing/` tests for every endpoint you finish (see docs/08-testing.md).
-
-Find every place quickly: search the package for `TODO(FR-46)` and `NotImplementedYetException`.
-
+- [x] Tests: add `src/test/java/lk/timbertrack/finance/fr46_costing/` tests for every endpoint you finish (see docs/08-testing.md).
 ## Folder layout
 
 ```
