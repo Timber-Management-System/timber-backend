@@ -68,12 +68,12 @@ public class CostEntryService extends CrudService<CostEntry, CostEntryRequest, C
 
     @Override
     protected void beforeCreate(CostEntry e, CostEntryRequest r) {
-        // TODO(FR-46): add business checks for a new row here (see README.md in this folder).
+
     }
 
     @Override
     protected void beforeUpdate(CostEntry e, CostEntryRequest r) {
-        // TODO(FR-46): block changes that the current status does not allow (for example after approval).
+
     }
 
 

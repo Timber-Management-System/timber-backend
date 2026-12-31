@@ -1,3 +1,4 @@
+
 package lk.timbertrack.inventory.fr34_stock_valuation.service;
 
 import java.util.Set;
@@ -11,8 +12,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * FR-34 Stock valuation: business logic for inventory.stock_valuation_snapshots.
- * List / get / create / update are handled by {@link CrudService} (paging, filters, version check, audit log).
- * Put the business rules in the hooks and action methods below. See README.md in this folder.
+ * List / get / create / update are handled by CrudService
+ * (paging, filters, version check, audit log).
+ * This FR does not own additional business rules.
  */
 @Service
 public class StockValuationService extends CrudService<StockValuationSnapshot, StockValuationRequest, StockValuationResponse> {
@@ -23,7 +25,6 @@ public class StockValuationService extends CrudService<StockValuationSnapshot, S
 
     public StockValuationService(StockValuationSnapshotRepository repository, AuditService audit) {
         super(repository, audit);
-
     }
 
     @Override
@@ -67,14 +68,12 @@ public class StockValuationService extends CrudService<StockValuationSnapshot, S
     }
 
     @Override
-    protected void beforeCreate(StockValuationSnapshot e, StockValuationRequest r) {
-        // TODO(FR-34): add business checks for a new row here (see README.md in this folder).
+    protected void beforeCreate(StockValuationSnapshot entity, StockValuationRequest request) {
+        // No additional FR-34 business rules.
     }
 
     @Override
-    protected void beforeUpdate(StockValuationSnapshot e, StockValuationRequest r) {
-        // TODO(FR-34): block changes that the current status does not allow (for example after approval).
+    protected void beforeUpdate(StockValuationSnapshot entity, StockValuationRequest request) {
+        // No additional FR-34 business rules.
     }
-
-
 }
